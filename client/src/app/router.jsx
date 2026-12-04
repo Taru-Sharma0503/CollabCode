@@ -14,6 +14,7 @@ import RevisionHistoryPage from '../pages/RevisionHistory/RevisionHistoryPage';
 import WorkspaceSettingsPage from '../pages/WorkspaceSettings/WorkspaceSettingsPage';
 import ProfilePage from '../pages/Profile/ProfilePage';
 import AccountSettingsPage from '../pages/AccountSettings/AccountSettingsPage';
+import InvitationsPage from '../pages/Invitations/InvitationsPage';
 import NotFoundPage from '../pages/NotFoundPage';
 
 function ProtectedRoute({ children }) {
@@ -133,6 +134,14 @@ export const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <WorkspaceSettingsPage />
+      </ProtectedRoute>
+    )
+  },
+  {
+    path: '/invitations',
+    element: (
+      <ProtectedRoute>
+        <InvitationsPage />
       </ProtectedRoute>
     )
   },

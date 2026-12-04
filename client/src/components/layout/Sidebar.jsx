@@ -1,10 +1,13 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, FolderGit2, User, Settings, PlusCircle } from 'lucide-react';
+import { LayoutDashboard, Mail, User, Settings, PlusCircle } from 'lucide-react';
+import { useInvitations } from '../../context/InvitationsContext';
 
 export default function Sidebar({ onNewWorkspace }) {
+  const { invitations } = useInvitations();
   const navItems = [
     { label: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
+    { label: 'Invitations', to: '/invitations', icon: Mail, badge: invitations.length },
     { label: 'Profile', to: '/profile', icon: User },
     { label: 'Settings', to: '/settings/account', icon: Settings }
   ];
@@ -36,7 +39,12 @@ export default function Sidebar({ onNewWorkspace }) {
               }
             >
               <item.icon className="w-4 h-4" />
-              <span>{item.label}</span>
+              <span className="flex-1">{item.label}</span>
+              {item.badge > 0 && (
+                <span className="min-w-[1.25rem] h-5 px-1.5 rounded-full bg-accent text-white text-[11px] font-semibold flex items-center justify-center">
+                  {item.badge}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>
