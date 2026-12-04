@@ -14,7 +14,6 @@ import RevisionHistoryPage from '../pages/RevisionHistory/RevisionHistoryPage';
 import WorkspaceSettingsPage from '../pages/WorkspaceSettings/WorkspaceSettingsPage';
 import ProfilePage from '../pages/Profile/ProfilePage';
 import AccountSettingsPage from '../pages/AccountSettings/AccountSettingsPage';
-import AcceptInvitationPage from '../pages/WorkspaceOverview/AcceptInvitationPage';
 import NotFoundPage from '../pages/NotFoundPage';
 
 function ProtectedRoute({ children }) {
@@ -150,14 +149,6 @@ export const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <AccountSettingsPage />
-      </ProtectedRoute>
-    )
-  },
-  {
-    path: '/invitations/:token/accept',
-    element: (
-      <ProtectedRoute>
-        <AcceptInvitationPage />
       </ProtectedRoute>
     )
   },

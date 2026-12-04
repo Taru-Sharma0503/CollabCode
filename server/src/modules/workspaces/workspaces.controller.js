@@ -1,5 +1,13 @@
 const workspacesService = require('./workspaces.service');
 const { createSuccessResponse } = require('../../../../shared/contracts/apiSchemas');
+const { SOCKET_EVENTS, ROOMS } = require('../../../../shared/contracts/socketEvents');
+
+function emitToUser(req, userId, event, payload) {
+  const io = req.app.get('io');
+  if (io && userId) {
+    io.to(ROOMS.user(userId)).emit(event, payload);
+  }
+}
 
 class WorkspacesController {
   async list(req, res, next) {
@@ -62,13 +70,30 @@ class WorkspacesController {
   async createInvitation(req, res, next) {
     try {
       const { email, role } = req.body;
-      const invitation = await workspacesService.inviteMember(
+      const { invitation, inviteeUserId } = await workspacesService.inviteMember(
         req.params.workspaceId,
         req.user.id,
         { email, role },
         req.membership?.role
       );
-      res.status(201).json(createSuccessResponse({ invitation }));
+
+      // Pop the invitation up live on the invitee's side if they're online. If they
+      // aren't (or haven't registered yet), they'll get it on their next login.
+      emitToUser(req, inviteeUserId, SOCKET_EVENTS.INVITATION_RECEIVED, { invitation });
+
+      res.status(201).json(createSuccessResponse({
+        invitation,
+        inviteeRegistered: Boolean(inviteeUserId)
+      }));
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async listMyInvitations(req, res, next) {
+    try {
+      const invitations = await workspacesService.listPendingInvitations(req.user.id);
+      res.status(200).json(createSuccessResponse({ invitations }));
     } catch (err) {
       next(err);
     }
@@ -76,9 +101,39 @@ class WorkspacesController {
 
   async acceptInvitation(req, res, next) {
     try {
-      const { token } = req.params;
-      const workspace = await workspacesService.acceptInvitation(token, req.user.id);
+      const { workspace, invitation, inviterUserId, user } = await workspacesService.acceptInvitation(
+        req.params.invitationId,
+        req.user.id
+      );
+
+      emitToUser(req, inviterUserId, SOCKET_EVENTS.INVITATION_RESPONDED, {
+        invitationId: invitation.id,
+        workspaceId: workspace.id,
+        status: invitation.status,
+        user
+      });
+
       res.status(200).json(createSuccessResponse({ workspace }));
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async declineInvitation(req, res, next) {
+    try {
+      const { invitation, workspaceId, inviterUserId, user } = await workspacesService.declineInvitation(
+        req.params.invitationId,
+        req.user.id
+      );
+
+      emitToUser(req, inviterUserId, SOCKET_EVENTS.INVITATION_RESPONDED, {
+        invitationId: invitation.id,
+        workspaceId,
+        status: invitation.status,
+        user
+      });
+
+      res.status(200).json(createSuccessResponse({ invitation }));
     } catch (err) {
       next(err);
     }

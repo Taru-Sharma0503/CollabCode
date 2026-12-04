@@ -22,10 +22,10 @@ const invitationSchema = new mongoose.Schema(
       default: ROLES.MEMBER,
       required: true
     },
-    tokenHash: {
-      type: String,
-      required: true,
-      index: true
+    invitedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true
     },
     expiresAt: {
       type: Date,
@@ -34,7 +34,7 @@ const invitationSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['pending', 'accepted', 'revoked'],
+      enum: ['pending', 'accepted', 'declined', 'revoked'],
       default: 'pending'
     }
   },
@@ -42,6 +42,9 @@ const invitationSchema = new mongoose.Schema(
     timestamps: true
   }
 );
+
+// Looked up when a user logs in to show the invitations waiting for them.
+invitationSchema.index({ email: 1, status: 1 });
 
 invitationSchema.plugin(normalizeIdPlugin);
 

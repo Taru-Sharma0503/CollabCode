@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { Play, Settings, History, Users, Mail, UserPlus, Clock, ArrowRight, Shield } from 'lucide-react';
 import { workspaceApi } from '../../services/workspaceApi';
+import { getSocket } from '../../collaboration/socket';
+import { SOCKET_EVENTS } from '../../../../shared/contracts/socketEvents';
 import { revisionApi } from '../../services/revisionApi';
 import AppLayout from '../../components/layout/AppLayout';
 import Card from '../../components/common/Card';
@@ -45,6 +47,25 @@ export default function WorkspaceOverviewPage() {
     fetchDetails();
   }, [workspaceId]);
 
+  // When an invitee accepts, refresh the member list so they show up right away.
+  useEffect(() => {
+    const socket = getSocket();
+    if (!socket) return undefined;
+
+    const handleResponded = (payload) => {
+      if (payload?.workspaceId !== workspaceId) return;
+      if (payload.status === 'accepted') {
+        workspaceApi
+          .getMembers(workspaceId)
+          .then((data) => setMembers(data.members || []))
+          .catch(() => {});
+      }
+    };
+
+    socket.on(SOCKET_EVENTS.INVITATION_RESPONDED, handleResponded);
+    return () => socket.off(SOCKET_EVENTS.INVITATION_RESPONDED, handleResponded);
+  }, [workspaceId]);
+
   const handleInvite = async (e) => {
     e.preventDefault();
     if (!inviteEmail.trim()) return;
@@ -59,8 +80,8 @@ export default function WorkspaceOverviewPage() {
       });
 
       setInviteResult({
-        token: res.invitation.token,
-        inviteUrl: `${window.location.origin}/invitations/${res.invitation.token}/accept`
+        email: res.invitation.email,
+        registered: res.inviteeRegistered
       });
       setInviteEmail('');
     } catch (err) {
@@ -211,20 +232,25 @@ export default function WorkspaceOverviewPage() {
         {inviteResult ? (
           <div className="space-y-4">
             <div className="p-3 bg-success/15 border border-success/30 rounded-surface text-xs text-success">
-              Invitation link generated! Share this link with the collaborator:
+              Invitation sent to <span className="font-semibold">{inviteResult.email}</span>.
             </div>
-            <div className="p-2 bg-bg-main border border-border rounded-surface text-xs font-mono break-all select-all">
-              {inviteResult.inviteUrl}
-            </div>
-            <div className="flex justify-end">
+            <p className="text-xs text-text-muted">
+              {inviteResult.registered
+                ? "They'll see a pop-up to accept it right away if they're online, or the next time they sign in."
+                : "No account uses this email yet. They'll see the invitation as soon as they sign up with it."}
+            </p>
+            <div className="flex justify-end space-x-2">
+              <Button variant="secondary" onClick={() => setInviteResult(null)}>
+                Invite another
+              </Button>
               <Button
                 variant="primary"
                 onClick={() => {
-                  navigator.clipboard.writeText(inviteResult.inviteUrl);
-                  alert('Copied to clipboard!');
+                  setInviteModalOpen(false);
+                  setInviteResult(null);
                 }}
               >
-                Copy Link
+                Done
               </Button>
             </div>
           </div>
@@ -260,7 +286,7 @@ export default function WorkspaceOverviewPage() {
                 Cancel
               </Button>
               <Button type="submit" variant="primary" loading={inviting}>
-                Generate Invitation
+                Send Invitation
               </Button>
             </div>
           </form>

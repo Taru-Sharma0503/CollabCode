@@ -26,6 +26,8 @@ export const SOCKET_EVENTS = {
   COMMENT_DELETED: 'comment:deleted',
   EXECUTION_OUTPUT: 'execution:output',
   EXECUTION_STATUS: 'execution:status',
+  INVITATION_RECEIVED: 'invitation:received',
+  INVITATION_RESPONDED: 'invitation:responded',
   SERVER_ERROR: 'server:error'
 };
 

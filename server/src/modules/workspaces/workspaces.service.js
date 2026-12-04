@@ -1,4 +1,3 @@
-const crypto = require('crypto');
 const Workspace = require('../../models/Workspace');
 const Membership = require('../../models/Membership');
 const Invitation = require('../../models/Invitation');
@@ -6,7 +5,6 @@ const File = require('../../models/File');
 const User = require('../../models/User');
 const { ROLES, TEMPLATES, FILE_TYPES, ERROR_CODES } = require('../../../../shared/contracts/constants');
 const { AppError } = require('../../middleware/errorHandler');
-const { hashToken } = require('../../utils/token');
 const Revision = require('../../models/Revision');
 const Comment = require('../../models/Comment');
 const Message = require('../../models/Message');
@@ -16,6 +14,23 @@ const DocumentSnapshot = require('../../models/DocumentSnapshot');
 // Roles that can be granted through invitations / role updates.
 // Ownership is never granted this way (there is exactly one owner per workspace).
 const ASSIGNABLE_ROLES = [ROLES.MEMBER, ROLES.ADMIN];
+
+const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+function formatInvitation(invitation, workspace, inviter) {
+  return {
+    id: invitation.id,
+    email: invitation.email,
+    role: invitation.role,
+    status: invitation.status,
+    expiresAt: invitation.expiresAt,
+    createdAt: invitation.createdAt,
+    workspace: workspace
+      ? { id: workspace.id, name: workspace.name, description: workspace.description }
+      : null,
+    invitedBy: inviter ? { id: inviter.id, name: inviter.name, email: inviter.email } : null
+  };
+}
 
 function parsePagination(page, limit, defaultLimit = 20) {
   const take = Math.min(100, Math.max(1, parseInt(limit, 10) || defaultLimit));
@@ -329,47 +344,90 @@ console.log('Hello, CollabCode!');
     const normalizedEmail = email.toLowerCase().trim();
 
     // Check if user is already a member
-    const existingUser = await User.findOne({ email: normalizedEmail });
-    if (existingUser) {
-      const alreadyMember = await Membership.findOne({ workspaceId, userId: existingUser._id });
+    const inviteeUser = await User.findOne({ email: normalizedEmail });
+    if (inviteeUser) {
+      const alreadyMember = await Membership.findOne({ workspaceId, userId: inviteeUser._id });
       if (alreadyMember) {
         throw new AppError('This user is already a member of the workspace.', 409, ERROR_CODES.CONFLICT);
       }
     }
 
-    const token = crypto.randomBytes(32).toString('hex');
-    const tokenHash = hashToken(token);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+    const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
 
-    const invitation = await Invitation.create({
-      workspaceId,
-      email: normalizedEmail,
-      role,
-      tokenHash,
-      expiresAt,
-      status: 'pending'
-    });
+    // Re-inviting the same person refreshes the existing pending invitation instead of
+    // stacking duplicate pop-ups on their side.
+    let invitation = await Invitation.findOne({ workspaceId, email: normalizedEmail, status: 'pending' });
+    if (invitation) {
+      invitation.role = role;
+      invitation.invitedBy = inviterUserId;
+      invitation.expiresAt = expiresAt;
+      await invitation.save();
+    } else {
+      invitation = await Invitation.create({
+        workspaceId,
+        email: normalizedEmail,
+        role,
+        invitedBy: inviterUserId,
+        expiresAt,
+        status: 'pending'
+      });
+    }
+
+    const [workspace, inviter] = await Promise.all([
+      Workspace.findById(workspaceId),
+      User.findById(inviterUserId)
+    ]);
 
     return {
-      id: invitation.id,
-      email: invitation.email,
-      role: invitation.role,
-      token, // Return plain token for sharing or link generation
-      expiresAt: invitation.expiresAt
+      invitation: formatInvitation(invitation, workspace, inviter),
+      inviteeUserId: inviteeUser ? inviteeUser.id : null
     };
   }
 
-  async acceptInvitation(token, userId) {
-    const hashed = hashToken(token);
-    const invitation = await Invitation.findOne({
-      tokenHash: hashed,
+  async listPendingInvitations(userId) {
+    const user = await User.findById(userId);
+    if (!user) {
+      throw new AppError('User not found.', 404, ERROR_CODES.NOT_FOUND);
+    }
+
+    const invitations = await Invitation.find({
+      email: user.email.toLowerCase(),
       status: 'pending',
       expiresAt: { $gt: new Date() }
-    });
+    })
+      .sort({ createdAt: -1 })
+      .populate('workspaceId', 'name description')
+      .populate('invitedBy', 'name email');
 
-    if (!invitation) {
-      throw new AppError('Invalid or expired invitation token.', 404, ERROR_CODES.NOT_FOUND);
+    return invitations
+      // Skip invitations whose workspace has since been deleted.
+      .filter((inv) => inv.workspaceId)
+      .map((inv) => formatInvitation(inv, inv.workspaceId, inv.invitedBy));
+  }
+
+  async #findInvitationForUser(invitationId, userId) {
+    const [invitation, user] = await Promise.all([
+      Invitation.findById(invitationId),
+      User.findById(userId)
+    ]);
+
+    // Only the person the invitation was addressed to may act on it. Reply with 404
+    // (not 403) so other users can't probe which invitation ids exist.
+    if (
+      !invitation ||
+      !user ||
+      invitation.email !== user.email.toLowerCase() ||
+      invitation.status !== 'pending' ||
+      invitation.expiresAt <= new Date()
+    ) {
+      throw new AppError('Invitation not found or no longer valid.', 404, ERROR_CODES.NOT_FOUND);
     }
+
+    return { invitation, user };
+  }
+
+  async acceptInvitation(invitationId, userId) {
+    const { invitation, user } = await this.#findInvitationForUser(invitationId, userId);
 
     const workspace = await Workspace.findById(invitation.workspaceId);
     if (!workspace) {
@@ -387,9 +445,28 @@ console.log('Hello, CollabCode!');
     await invitation.save();
 
     return {
-      id: workspace.id,
-      name: workspace.name,
-      description: workspace.description
+      workspace: {
+        id: workspace.id,
+        name: workspace.name,
+        description: workspace.description
+      },
+      invitation: { id: invitation.id, status: invitation.status },
+      inviterUserId: invitation.invitedBy.toString(),
+      user: { id: user.id, name: user.name, email: user.email }
+    };
+  }
+
+  async declineInvitation(invitationId, userId) {
+    const { invitation, user } = await this.#findInvitationForUser(invitationId, userId);
+
+    invitation.status = 'declined';
+    await invitation.save();
+
+    return {
+      invitation: { id: invitation.id, status: invitation.status },
+      workspaceId: invitation.workspaceId.toString(),
+      inviterUserId: invitation.invitedBy.toString(),
+      user: { id: user.id, name: user.name, email: user.email }
     };
   }
 

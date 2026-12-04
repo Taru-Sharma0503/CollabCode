@@ -19,9 +19,11 @@ router.use('/auth', authRoutes);
 router.use('/users', usersRoutes);
 router.use('/workspaces', require('../modules/workspaces/workspaces.routes'));
 
-// Accept invitation (authenticated)
+// Invitations addressed to the current user (authenticated)
 const authenticate = require('../middleware/authenticate');
 const workspacesController = require('../modules/workspaces/workspaces.controller');
-router.post('/invitations/:token/accept', authenticate, workspacesController.acceptInvitation);
+router.get('/invitations', authenticate, workspacesController.listMyInvitations);
+router.post('/invitations/:invitationId/accept', authenticate, workspacesController.acceptInvitation);
+router.post('/invitations/:invitationId/decline', authenticate, workspacesController.declineInvitation);
 
 module.exports = router;

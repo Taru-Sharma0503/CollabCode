@@ -35,8 +35,18 @@ export const workspaceApi = {
     return res.data;
   },
 
-  async acceptInvitation(token) {
-    const res = await apiClient.post(`/invitations/${token}/accept`);
+  async listInvitations() {
+    const res = await apiClient.get('/invitations');
+    return res.data;
+  },
+
+  async acceptInvitation(invitationId) {
+    const res = await apiClient.post(`/invitations/${invitationId}/accept`);
+    return res.data;
+  },
+
+  async declineInvitation(invitationId) {
+    const res = await apiClient.post(`/invitations/${invitationId}/decline`);
     return res.data;
   },
 

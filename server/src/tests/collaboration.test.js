@@ -98,7 +98,7 @@ describe('Phase 3 — Real-Time Collaboration & Yjs Synchronization Integration 
       .send({ email: 'bob.collab@example.com', role: 'member' });
 
     await request(app)
-      .post(`/api/v1/invitations/${inviteRes.body.data.invitation.token}/accept`)
+      .post(`/api/v1/invitations/${inviteRes.body.data.invitation.id}/accept`)
       .set('Authorization', `Bearer ${userBToken}`);
   });
 

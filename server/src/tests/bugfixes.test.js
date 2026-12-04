@@ -82,7 +82,7 @@ describe('Regression tests for fixed bugs', () => {
         .send({ email: `${role}.fix@example.com`, role });
       assert.strictEqual(inv.status, 201);
       const acc = await request(app)
-        .post(`/api/v1/invitations/${inv.body.data.invitation.token}/accept`)
+        .post(`/api/v1/invitations/${inv.body.data.invitation.id}/accept`)
         .set('Authorization', `Bearer ${user.token}`);
       assert.strictEqual(acc.status, 200);
     }
@@ -318,5 +318,46 @@ describe('Regression tests for fixed bugs', () => {
     }
     assert.strictEqual(result.status, 'completed');
     assert.match(result.stdout, /len=0/);
+  });
+  test('Invitations pop up live for the invitee and the owner hears back on decline', async () => {
+    const ownerSocket = await connectSocket(port, owner.token);
+    const outsiderSocket = await connectSocket(port, outsider.token);
+    sockets.push(ownerSocket, outsiderSocket);
+
+    const received = new Promise((resolve) => outsiderSocket.once(SOCKET_EVENTS.INVITATION_RECEIVED, resolve));
+    const inv = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/invitations`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: 'outsider.fix@example.com', role: 'member' });
+    assert.strictEqual(inv.status, 201);
+
+    const { invitation } = await received;
+    assert.strictEqual(invitation.id, inv.body.data.invitation.id);
+    assert.strictEqual(invitation.workspace.id, workspaceId);
+    assert.strictEqual(invitation.invitedBy.id, owner.id);
+
+    // Re-inviting refreshes the same pending invitation rather than creating a duplicate
+    const again = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/invitations`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: 'outsider.fix@example.com', role: 'member' });
+    assert.strictEqual(again.body.data.invitation.id, invitation.id);
+
+    const responded = new Promise((resolve) => ownerSocket.once(SOCKET_EVENTS.INVITATION_RESPONDED, resolve));
+    const dec = await request(app)
+      .post(`/api/v1/invitations/${invitation.id}/decline`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    assert.strictEqual(dec.status, 200);
+
+    const response = await responded;
+    assert.strictEqual(response.status, 'declined');
+    assert.strictEqual(response.workspaceId, workspaceId);
+
+    // A declined invitation can no longer be accepted, and the outsider is still not a member
+    const acc = await request(app)
+      .post(`/api/v1/invitations/${invitation.id}/accept`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    assert.strictEqual(acc.status, 404);
+    assert.strictEqual(await Membership.findOne({ workspaceId, userId: outsider.id }), null);
   });
 });

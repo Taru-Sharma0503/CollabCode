@@ -162,7 +162,7 @@ describe('Phase 2 — Workspaces & File Management Integration Tests', () => {
     assert.strictEqual(res.body.error.code, 'CONFLICT');
   });
 
-  let inviteToken = '';
+  let inviteId = '';
   test('Invitations: User A invites User B, and User B accepts', async () => {
     const inviteRes = await request(app)
       .post(`/api/v1/workspaces/${workspaceId}/invitations`)
@@ -173,12 +173,28 @@ describe('Phase 2 — Workspaces & File Management Integration Tests', () => {
       });
 
     assert.strictEqual(inviteRes.status, 201);
-    assert.ok(inviteRes.body.data.invitation.token);
-    inviteToken = inviteRes.body.data.invitation.token;
+    assert.ok(inviteRes.body.data.invitation.id);
+    assert.strictEqual(inviteRes.body.data.invitation.token, undefined);
+    assert.strictEqual(inviteRes.body.data.inviteeRegistered, true);
+    inviteId = inviteRes.body.data.invitation.id;
+
+    // User B sees the pending invitation in their list
+    const listRes = await request(app)
+      .get('/api/v1/invitations')
+      .set('Authorization', `Bearer ${userBToken}`);
+    assert.strictEqual(listRes.status, 200);
+    assert.strictEqual(listRes.body.data.invitations.length, 1);
+    assert.strictEqual(listRes.body.data.invitations[0].workspace.id, workspaceId);
+
+    // Someone it wasn't addressed to cannot accept it
+    const strangerRes = await request(app)
+      .post(`/api/v1/invitations/${inviteId}/accept`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    assert.strictEqual(strangerRes.status, 404);
 
     // User B accepts invitation
     const acceptRes = await request(app)
-      .post(`/api/v1/invitations/${inviteToken}/accept`)
+      .post(`/api/v1/invitations/${inviteId}/accept`)
       .set('Authorization', `Bearer ${userBToken}`);
 
     assert.strictEqual(acceptRes.status, 200);
