@@ -1,14 +1,18 @@
+const mongoose = require('mongoose');
 const Revision = require('../../models/Revision');
 const Workspace = require('../../models/Workspace');
 const File = require('../../models/File');
 const documentManager = require('../../collaboration/documentManager');
+const documentPersistence = require('../../collaboration/documentPersistence');
 const { AppError } = require('../../middleware/errorHandler');
-const { ERROR_CODES } = require('../../../../shared/contracts/constants');
+const { ERROR_CODES, FILE_TYPES } = require('../../../../shared/contracts/constants');
+const { SOCKET_EVENTS, ROOMS } = require('../../../../shared/contracts/socketEvents');
 
 class RevisionsService {
   async listRevisions(workspaceId, { page = 1, limit = 20 }) {
-    const skip = (Math.max(1, parseInt(page, 10)) - 1) * Math.max(1, parseInt(limit, 10));
-    const take = Math.min(100, Math.max(1, parseInt(limit, 10)));
+    const take = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const skip = (pageNum - 1) * take;
 
     const total = await Revision.countDocuments({ workspaceId });
     const revisions = await Revision.find({ workspaceId })
@@ -29,7 +33,7 @@ class RevisionsService {
     return {
       items,
       pagination: {
-        page: parseInt(page, 10) || 1,
+        page: pageNum,
         limit: take,
         total,
         totalPages: Math.ceil(total / take)
@@ -59,13 +63,13 @@ class RevisionsService {
       throw new AppError('Revision message is required.', 422, ERROR_CODES.VALIDATION_ERROR);
     }
 
-    const workspace = await Workspace.findById(workspaceId);
-    if (!workspace) {
+    const exists = await Workspace.exists({ _id: workspaceId });
+    if (!exists) {
       throw new AppError('Workspace not found.', 404, ERROR_CODES.NOT_FOUND);
     }
 
     // Flush any pending in-memory Yjs updates to ensure latest contents in File model
-    await documentManager.flushAll();
+    await documentManager.flushAll(workspaceId);
 
     // Snapshot all current workspace files
     const currentFiles = await File.find({ workspaceId });
@@ -78,9 +82,13 @@ class RevisionsService {
       content: f.content || ''
     }));
 
-    const nextVersion = (workspace.version || 1) + 1;
-    workspace.version = nextVersion;
-    await workspace.save();
+    // Atomic increment so concurrent snapshots never receive the same version number
+    const updatedWorkspace = await Workspace.findByIdAndUpdate(
+      workspaceId,
+      { $inc: { version: 1 } },
+      { new: true }
+    );
+    const nextVersion = updatedWorkspace.version;
 
     const revision = await Revision.create({
       workspaceId,
@@ -113,11 +121,19 @@ class RevisionsService {
       throw new AppError('One or both revisions for comparison not found.', 404, ERROR_CODES.NOT_FOUND);
     }
 
+    // Stable file identity key based on path hierarchy / name (fallback to fileId)
+    const getFileKey = (f) => {
+      if (f.name) {
+        return `${f.parentId || 'root'}/${f.name}`;
+      }
+      return f.fileId;
+    };
+
     const fromMap = new Map();
-    (revFrom.filesSnapshot || []).forEach((f) => fromMap.set(f.fileId || f.name, f));
+    (revFrom.filesSnapshot || []).forEach((f) => fromMap.set(getFileKey(f), f));
 
     const toMap = new Map();
-    (revTo.filesSnapshot || []).forEach((f) => toMap.set(f.fileId || f.name, f));
+    (revTo.filesSnapshot || []).forEach((f) => toMap.set(getFileKey(f), f));
 
     const allKeys = new Set([...fromMap.keys(), ...toMap.keys()]);
     const filesDiff = [];
@@ -126,31 +142,46 @@ class RevisionsService {
       const fromFile = fromMap.get(key);
       const toFile = toMap.get(key);
 
+      // Folders have no content to diff
+      if ((fromFile || toFile).type === FILE_TYPES.FOLDER) continue;
+
       if (!fromFile && toFile) {
         filesDiff.push({
+          fileId: toFile.fileId,
           name: toFile.name,
           type: toFile.type,
+          language: toFile.language,
           status: 'added',
           oldContent: '',
           newContent: toFile.content || ''
         });
       } else if (fromFile && !toFile) {
         filesDiff.push({
+          fileId: fromFile.fileId,
           name: fromFile.name,
           type: fromFile.type,
+          language: fromFile.language,
           status: 'deleted',
           oldContent: fromFile.content || '',
           newContent: ''
         });
       } else if (fromFile && toFile) {
-        const isModified = fromFile.content !== toFile.content;
-        filesDiff.push({
-          name: toFile.name,
-          type: toFile.type,
-          status: isModified ? 'modified' : 'unchanged',
-          oldContent: fromFile.content || '',
-          newContent: toFile.content || ''
-        });
+        const oldContent = fromFile.content || '';
+        const newContent = toFile.content || '';
+        const isModified = oldContent !== newContent;
+
+        // Only include files that have actually changed
+        if (isModified) {
+          filesDiff.push({
+            fileId: toFile.fileId || fromFile.fileId,
+            name: toFile.name,
+            type: toFile.type,
+            language: toFile.language || fromFile.language,
+            status: 'modified',
+            oldContent,
+            newContent
+          });
+        }
       }
     }
 
@@ -161,13 +192,13 @@ class RevisionsService {
     };
   }
 
-  async restoreRevision(workspaceId, revisionId, user, { expectedVersion }) {
+  async restoreRevision(workspaceId, revisionId, user, { expectedVersion } = {}, io = null) {
     const workspace = await Workspace.findById(workspaceId);
     if (!workspace) {
       throw new AppError('Workspace not found.', 404, ERROR_CODES.NOT_FOUND);
     }
 
-    if (expectedVersion !== undefined && expectedVersion !== workspace.version) {
+    if (expectedVersion !== undefined && expectedVersion !== null && expectedVersion !== workspace.version) {
       throw new AppError('Version conflict: Workspace has changed since your last view.', 409, ERROR_CODES.VERSION_CONFLICT);
     }
 
@@ -181,35 +212,82 @@ class RevisionsService {
       message: `Automatic backup before restoring revision ${revision.version} (${revision.message})`
     });
 
-    // 2. Restore files from revision snapshot
+    // 2. Restore files from revision snapshot, preserving the original file ids so that
+    //    parent/child relationships, comments and open editors keep pointing at the right files.
+    const snapshots = revision.filesSnapshot || [];
+    const isValidId = (id) => Boolean(id) && mongoose.Types.ObjectId.isValid(id);
+
     await File.deleteMany({ workspaceId });
 
-    for (const snap of revision.filesSnapshot || []) {
-      const restoredFile = await File.create({
+    const restoredDocs = snapshots.map((snap) => {
+      const content = snap.type === FILE_TYPES.FOLDER ? '' : (snap.content || '');
+      const doc = {
         workspaceId,
-        parentId: snap.parentId || null,
+        parentId: isValidId(snap.parentId) ? snap.parentId : null,
         name: snap.name,
         type: snap.type,
         language: snap.language,
-        content: snap.content || '',
-        size: Buffer.byteLength(snap.content || '', 'utf8')
-      });
+        content,
+        size: Buffer.byteLength(content, 'utf8')
+      };
+      if (isValidId(snap.fileId)) {
+        doc._id = snap.fileId;
+      }
+      return doc;
+    });
 
-      // Update in-memory Yjs doc if active
-      const key = `${workspaceId}:${restoredFile.id}`;
-      if (documentManager.docs.has(key)) {
-        const docEntry = documentManager.docs.get(key);
-        const ytext = docEntry.ydoc.getText('monaco');
-        docEntry.ydoc.transact(() => {
-          ytext.delete(0, ytext.length);
-          ytext.insert(0, snap.content || '');
+    if (restoredDocs.length > 0) {
+      await File.insertMany(restoredDocs);
+    }
+
+    // 3. Stored Yjs snapshots would otherwise take precedence over the restored File.content
+    //    the next time a document is loaded, silently undoing the restore.
+    await documentPersistence.deleteSnapshots(workspaceId);
+
+    // 4. Update live (in-memory) documents and push the change to connected editors
+    const restoredById = new Map(
+      restoredDocs.filter((d) => d._id).map((d) => [String(d._id), d])
+    );
+    const staleFileIds = [];
+
+    for (const docEntry of Array.from(documentManager.docs.values())) {
+      if (docEntry.workspaceId !== String(workspaceId)) continue;
+
+      const restored = restoredById.get(docEntry.fileId);
+      if (!restored || restored.type === FILE_TYPES.FOLDER) {
+        staleFileIds.push(docEntry.fileId);
+        continue;
+      }
+
+      const update = await documentManager.replaceContent(workspaceId, docEntry.fileId, restored.content);
+      if (update && io) {
+        io.to(ROOMS.document(workspaceId, docEntry.fileId)).emit(SOCKET_EVENTS.DOCUMENT_SYNC, {
+          workspaceId: String(workspaceId),
+          fileId: docEntry.fileId,
+          update: Buffer.from(update).toString('base64'),
+          senderId: user.id
         });
       }
     }
 
-    // Increment workspace version
-    workspace.version = (workspace.version || 1) + 1;
-    await workspace.save();
+    if (staleFileIds.length > 0) {
+      await documentManager.discardDocs(workspaceId, staleFileIds);
+    }
+
+    // 5. Increment workspace version atomically (createRevision already bumped it once)
+    const updatedWorkspace = await Workspace.findByIdAndUpdate(
+      workspaceId,
+      { $inc: { version: 1 } },
+      { new: true }
+    );
+
+    if (io) {
+      io.to(ROOMS.workspace(workspaceId)).emit(SOCKET_EVENTS.WORKSPACE_RESTORED, {
+        workspaceId: String(workspaceId),
+        revisionId: revision.id,
+        version: updatedWorkspace.version
+      });
+    }
 
     return {
       revision: {
@@ -217,6 +295,7 @@ class RevisionsService {
         version: revision.version,
         message: revision.message
       },
+      workspaceVersion: updatedWorkspace.version,
       restoredAt: new Date().toISOString()
     };
   }

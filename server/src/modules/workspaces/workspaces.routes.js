@@ -42,7 +42,7 @@ router.get('/:workspaceId/messages', authorizeWorkspace(ROLES.MEMBER), async (re
 
     const messages = await Message.find(query)
       .sort({ createdAt: -1 })
-      .limit(Math.min(100, Math.max(1, parseInt(limit, 10))));
+      .limit(Math.min(100, Math.max(1, parseInt(limit, 10) || 50)));
 
     const items = messages.reverse().map((m) => ({
       id: m.id,

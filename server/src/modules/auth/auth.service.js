@@ -6,13 +6,16 @@ const env = require('../../config/env');
 const { generateAccessToken, generateRefreshToken, hashToken } = require('../../utils/token');
 const { AppError } = require('../../middleware/errorHandler');
 const { ERROR_CODES } = require('../../../../shared/contracts/constants');
+const { validateRegistration, validateLogin } = require('../../../../shared/contracts/apiSchemas');
 
 class AuthService {
   async register({ name, email, password, confirmPassword, deviceInfo = 'Web Browser', ipAddress = '' }) {
-    if (password !== confirmPassword) {
-      throw new AppError('Passwords do not match.', 422, ERROR_CODES.VALIDATION_ERROR, [
-        { field: 'confirmPassword', message: 'Passwords must match.' }
-      ]);
+    const validationErrors = validateRegistration({ name, email, password, confirmPassword });
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      validationErrors.push({ field: 'email', message: 'Email and password must be strings.' });
+    }
+    if (validationErrors.length > 0) {
+      throw new AppError(validationErrors[0].message, 422, ERROR_CODES.VALIDATION_ERROR, validationErrors);
     }
 
     const normalizedEmail = email.toLowerCase().trim();
@@ -51,6 +54,11 @@ class AuthService {
   }
 
   async login({ email, password, deviceInfo = 'Web Browser', ipAddress = '' }) {
+    const validationErrors = validateLogin({ email, password });
+    if (validationErrors.length > 0 || typeof email !== 'string' || typeof password !== 'string') {
+      throw new AppError('Email and password are required.', 422, ERROR_CODES.VALIDATION_ERROR, validationErrors);
+    }
+
     const normalizedEmail = email.toLowerCase().trim();
     const user = await User.findOne({ email: normalizedEmail });
     if (!user) {
@@ -162,6 +170,14 @@ class AuthService {
   }
 
   async resetPassword({ token, password, confirmPassword }) {
+    if (!token || typeof token !== 'string') {
+      throw new AppError('Password reset token is required.', 400, ERROR_CODES.VALIDATION_ERROR);
+    }
+    if (!password || typeof password !== 'string' || password.length < 8) {
+      throw new AppError('Password must be at least 8 characters long.', 422, ERROR_CODES.VALIDATION_ERROR, [
+        { field: 'password', message: 'Password must be at least 8 characters long.' }
+      ]);
+    }
     if (password !== confirmPassword) {
       throw new AppError('Passwords do not match.', 422, ERROR_CODES.VALIDATION_ERROR, [
         { field: 'confirmPassword', message: 'Passwords must match.' }

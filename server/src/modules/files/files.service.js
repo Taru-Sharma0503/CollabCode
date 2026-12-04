@@ -1,6 +1,7 @@
 const File = require('../../models/File');
 const { FILE_TYPES, ERROR_CODES } = require('../../../../shared/contracts/constants');
 const { AppError } = require('../../middleware/errorHandler');
+const documentManager = require('../../collaboration/documentManager');
 
 class FilesService {
   normalizeParentId(parentId) {
@@ -67,9 +68,22 @@ class FilesService {
     return formatted;
   }
 
-  async createFile(workspaceId, { name, type = FILE_TYPES.FILE, parentId = null, language, content = '' }) {
+  validateName(name) {
     if (!name || typeof name !== 'string' || name.trim().length === 0) {
       throw new AppError('File name is required.', 422, ERROR_CODES.VALIDATION_ERROR);
+    }
+    if (/[\/]/.test(name) || name.trim() === '.' || name.trim() === '..') {
+      throw new AppError('File name cannot contain slashes or be "." / "..".', 422, ERROR_CODES.VALIDATION_ERROR);
+    }
+  }
+
+  async createFile(workspaceId, { name, type = FILE_TYPES.FILE, parentId = null, language, content = '' }) {
+    this.validateName(name);
+    if (!Object.values(FILE_TYPES).includes(type)) {
+      throw new AppError(`Type must be one of: ${Object.values(FILE_TYPES).join(', ')}`, 422, ERROR_CODES.VALIDATION_ERROR);
+    }
+    if (typeof content !== 'string') {
+      content = '';
     }
 
     const normParentId = this.normalizeParentId(parentId);
@@ -123,20 +137,33 @@ class FilesService {
       targetParentId = this.normalizeParentId(parentId);
       if (targetParentId) {
         // Prevent moving into itself
-        if (targetParentId === fileId) {
+        if (String(targetParentId) === String(file._id)) {
           throw new AppError('Cannot move folder into itself.', 400, ERROR_CODES.VALIDATION_ERROR);
         }
         const parent = await File.findOne({ _id: targetParentId, workspaceId });
         if (!parent || parent.type !== FILE_TYPES.FOLDER) {
           throw new AppError('Target parent folder not found.', 404, ERROR_CODES.NOT_FOUND);
         }
+
+        // Prevent moving a folder into one of its own descendants (would create a cycle
+        // and detach the whole subtree from the root)
+        let ancestor = parent;
+        while (ancestor && ancestor.parentId) {
+          if (String(ancestor.parentId) === String(file._id)) {
+            throw new AppError('Cannot move a folder into one of its own subfolders.', 400, ERROR_CODES.VALIDATION_ERROR);
+          }
+          ancestor = await File.findOne({ _id: ancestor.parentId, workspaceId });
+        }
       }
     }
 
+    if (name !== undefined) {
+      this.validateName(name);
+    }
     const targetName = name !== undefined ? name.trim() : file.name;
 
     // Check duplicate name
-    if (targetName !== file.name || targetParentId !== file.parentId) {
+    if (targetName !== file.name || String(targetParentId || '') !== String(file.parentId || '')) {
       const existing = await File.findOne({
         workspaceId,
         parentId: targetParentId,
@@ -180,11 +207,13 @@ class FilesService {
 
       await findChildren(file._id);
       await File.deleteMany({ _id: { $in: idsToDelete } });
-    } else {
-      await File.deleteOne({ _id: file._id });
+      await documentManager.discardDocs(workspaceId, idsToDelete.map((id) => id.toString()));
+      return idsToDelete.map((id) => id.toString());
     }
 
-    return true;
+    await File.deleteOne({ _id: file._id });
+    await documentManager.discardDocs(workspaceId, [file._id.toString()]);
+    return [file._id.toString()];
   }
 
   async duplicateFile(workspaceId, fileId, { name }) {
@@ -193,7 +222,26 @@ class FilesService {
       throw new AppError('File not found.', 404, ERROR_CODES.NOT_FOUND);
     }
 
-    const duplicateName = name && name.trim().length > 0 ? name.trim() : `${file.name}.copy`;
+    if (file.type === FILE_TYPES.FOLDER) {
+      throw new AppError('Duplicating folders is not supported.', 422, ERROR_CODES.VALIDATION_ERROR);
+    }
+
+    let duplicateName;
+    if (name !== undefined && name !== null && String(name).trim().length > 0) {
+      this.validateName(name);
+      duplicateName = name.trim();
+    } else {
+      // "index.js" -> "index-copy.js" (keeps the extension so language detection still works)
+      const dot = file.name.lastIndexOf('.');
+      duplicateName = dot > 0
+        ? `${file.name.slice(0, dot)}-copy${file.name.slice(dot)}`
+        : `${file.name}-copy`;
+    }
+
+    // Make sure the copy contains the latest live (not yet persisted) edits
+    await documentManager.flushDoc(workspaceId, fileId);
+    const latest = await File.findOne({ _id: fileId, workspaceId });
+    const content = (latest || file).content || '';
 
     const existing = await File.findOne({
       workspaceId,
@@ -211,8 +259,8 @@ class FilesService {
       name: duplicateName,
       type: file.type,
       language: file.language,
-      size: file.size,
-      content: file.content
+      size: Buffer.byteLength(content, 'utf8'),
+      content
     });
 
     return this.formatFile(duplicated);

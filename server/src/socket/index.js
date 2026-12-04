@@ -3,6 +3,7 @@ const { SOCKET_EVENTS, ROOMS } = require('../../../shared/contracts/socketEvents
 const registerWorkspaceHandlers = require('./handlers/workspace.handler');
 const registerPresenceHandlers = require('./handlers/presence.handler');
 const registerDocumentHandlers = require('./handlers/document.handler');
+const { releaseDocumentIfUnused } = require('./handlers/document.handler');
 const registerChatHandlers = require('./handlers/chat.handler');
 const awarenessManager = require('../collaboration/awarenessManager');
 
@@ -24,7 +25,8 @@ function initSocketIO(io) {
     socket.user = {
       id: payload.id,
       email: payload.email,
-      name: payload.name
+      name: payload.name,
+      avatarUrl: payload.avatarUrl || null
     };
 
     next();
@@ -40,7 +42,23 @@ function initSocketIO(io) {
     registerDocumentHandlers(io, socket);
     registerChatHandlers(io, socket);
 
+    // Remember which documents this socket had open, so they can be released from
+    // memory once the last editor disconnects ('disconnecting' still has socket.rooms).
+    let openDocuments = [];
+    socket.on('disconnecting', () => {
+      openDocuments = Array.from(socket.rooms)
+        .filter((room) => room.startsWith('document:'))
+        .map((room) => {
+          const [, workspaceId, fileId] = room.split(':');
+          return { workspaceId, fileId };
+        });
+    });
+
     socket.on('disconnect', (reason) => {
+      for (const { workspaceId, fileId } of openDocuments) {
+        releaseDocumentIfUnused(io, workspaceId, fileId);
+      }
+
       // Clean up presence across all rooms
       const removedEntries = awarenessManager.removeSocketFromAll(socket.id, socket.user.id);
       for (const { workspaceId, presence } of removedEntries) {

@@ -44,6 +44,17 @@ class CommentsController {
     try {
       const { body } = req.body;
       const reply = await commentsService.addReply(req.params.workspaceId, req.params.commentId, req.user, { body });
+
+      // Broadcast comment:replied to workspace room
+      const io = req.app.get('io');
+      if (io) {
+        io.to(ROOMS.workspace(req.params.workspaceId)).emit(SOCKET_EVENTS.COMMENT_REPLIED, {
+          workspaceId: req.params.workspaceId,
+          commentId: req.params.commentId,
+          reply
+        });
+      }
+
       res.status(201).json(createSuccessResponse({ reply }));
     } catch (err) {
       next(err);
@@ -100,7 +111,16 @@ class CommentsController {
 
   async delete(req, res, next) {
     try {
-      await commentsService.deleteComment(req.params.workspaceId, req.params.commentId, req.user);
+      await commentsService.deleteComment(req.params.workspaceId, req.params.commentId, req.user, req.membership?.role);
+
+      const io = req.app.get('io');
+      if (io) {
+        io.to(ROOMS.workspace(req.params.workspaceId)).emit(SOCKET_EVENTS.COMMENT_DELETED, {
+          workspaceId: req.params.workspaceId,
+          commentId: req.params.commentId
+        });
+      }
+
       res.status(204).send();
     } catch (err) {
       next(err);

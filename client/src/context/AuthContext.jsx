@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authApi } from '../services/authApi';
 import { setAccessToken } from '../services/apiClient';
+import { disconnectSocket } from '../collaboration/socket';
 
 const AuthContext = createContext(null);
 
@@ -67,6 +68,9 @@ export function AuthProvider({ children }) {
     } catch (err) {
       console.warn('[Auth] Logout warning:', err);
     } finally {
+      // Drop the socket too, otherwise the next user to log in on this tab would
+      // reuse a connection authenticated as the previous user.
+      disconnectSocket();
       setUser(null);
       setAccessToken(null);
     }

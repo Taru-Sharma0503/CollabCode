@@ -7,7 +7,8 @@ function generateAccessToken(user) {
     {
       id: user.id || user._id.toString(),
       email: user.email,
-      name: user.name
+      name: user.name,
+      avatarUrl: user.avatarUrl || null
     },
     env.JWT_ACCESS_SECRET,
     {

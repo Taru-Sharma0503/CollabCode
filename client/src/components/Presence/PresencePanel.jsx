@@ -16,11 +16,22 @@ export default function PresencePanel({ collaborators = [], activeFile = null })
           collaborators.map((c) => (
             <div key={c.userId} className="flex items-center justify-between p-2 rounded-surface bg-bg-main/60 border border-border/40">
               <div className="flex items-center space-x-2.5 truncate">
-                <div className="w-7 h-7 rounded-full bg-accent/30 border border-accent/50 flex items-center justify-center font-bold text-xs text-accent shrink-0">
-                  {c.name ? c.name.charAt(0).toUpperCase() : 'U'}
+                <div className="w-7 h-7 rounded-full bg-accent/30 border border-accent/50 flex items-center justify-center font-bold text-xs text-accent shrink-0 overflow-hidden">
+                  {c.avatarUrl ? (
+                    <img src={c.avatarUrl} alt={c.name} className="w-full h-full object-cover" />
+                  ) : (
+                    c.name ? c.name.charAt(0).toUpperCase() : 'U'
+                  )}
                 </div>
                 <div className="truncate">
-                  <p className="text-xs font-medium text-text-main truncate">{c.name}</p>
+                  <div className="flex items-center space-x-1">
+                    <p className="text-xs font-medium text-text-main truncate">{c.name}</p>
+                    {c.cursor?.isTyping && (
+                      <span className="text-[9px] text-emerald-400 font-medium italic animate-pulse">
+                        typing...
+                      </span>
+                    )}
+                  </div>
                   {c.activeFileId && (
                     <p className="text-[10px] text-text-muted truncate">
                       editing {c.activeFileId === activeFile?.id ? activeFile?.name : 'file'}

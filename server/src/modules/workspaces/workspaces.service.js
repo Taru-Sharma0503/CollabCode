@@ -7,6 +7,21 @@ const User = require('../../models/User');
 const { ROLES, TEMPLATES, FILE_TYPES, ERROR_CODES } = require('../../../../shared/contracts/constants');
 const { AppError } = require('../../middleware/errorHandler');
 const { hashToken } = require('../../utils/token');
+const Revision = require('../../models/Revision');
+const Comment = require('../../models/Comment');
+const Message = require('../../models/Message');
+const Execution = require('../../models/Execution');
+const DocumentSnapshot = require('../../models/DocumentSnapshot');
+
+// Roles that can be granted through invitations / role updates.
+// Ownership is never granted this way (there is exactly one owner per workspace).
+const ASSIGNABLE_ROLES = [ROLES.MEMBER, ROLES.ADMIN];
+
+function parsePagination(page, limit, defaultLimit = 20) {
+  const take = Math.min(100, Math.max(1, parseInt(limit, 10) || defaultLimit));
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  return { pageNum, take, skip: (pageNum - 1) * take };
+}
 
 class WorkspacesService {
   async createWorkspace(userId, { name, description = '', template = TEMPLATES.JAVASCRIPT }) {
@@ -156,8 +171,7 @@ console.log('Hello, CollabCode!');
   }
 
   async listWorkspaces(userId, { page = 1, limit = 20 }) {
-    const skip = (Math.max(1, parseInt(page, 10)) - 1) * Math.max(1, parseInt(limit, 10));
-    const take = Math.min(100, Math.max(1, parseInt(limit, 10)));
+    const { pageNum, take, skip } = parsePagination(page, limit);
 
     const memberships = await Membership.find({ userId });
     const workspaceIds = memberships.map((m) => m.workspaceId);
@@ -194,7 +208,7 @@ console.log('Hello, CollabCode!');
     return {
       items,
       pagination: {
-        page: parseInt(page, 10) || 1,
+        page: pageNum,
         limit: take,
         total,
         totalPages: Math.ceil(total / take)
@@ -242,7 +256,7 @@ console.log('Hello, CollabCode!');
     }
 
     if (description !== undefined) {
-      workspace.description = description.trim();
+      workspace.description = typeof description === 'string' ? description.trim() : '';
     }
 
     await workspace.save();
@@ -271,7 +285,12 @@ console.log('Hello, CollabCode!');
       Workspace.deleteOne({ _id: workspaceId }),
       Membership.deleteMany({ workspaceId }),
       Invitation.deleteMany({ workspaceId }),
-      File.deleteMany({ workspaceId })
+      File.deleteMany({ workspaceId }),
+      Revision.deleteMany({ workspaceId }),
+      Comment.deleteMany({ workspaceId }),
+      Message.deleteMany({ workspaceId }),
+      Execution.deleteMany({ workspaceId }),
+      DocumentSnapshot.deleteMany({ workspaceId })
     ]);
 
     return true;
@@ -294,9 +313,17 @@ console.log('Hello, CollabCode!');
     }));
   }
 
-  async inviteMember(workspaceId, inviterUserId, { email, role = ROLES.MEMBER }) {
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  async inviteMember(workspaceId, inviterUserId, { email, role = ROLES.MEMBER }, inviterRole = ROLES.MEMBER) {
+    if (!email || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new AppError('Valid email address is required.', 422, ERROR_CODES.VALIDATION_ERROR);
+    }
+
+    if (!ASSIGNABLE_ROLES.includes(role)) {
+      throw new AppError(`Role must be one of: ${ASSIGNABLE_ROLES.join(', ')}.`, 422, ERROR_CODES.VALIDATION_ERROR);
+    }
+
+    if (role === ROLES.ADMIN && inviterRole !== ROLES.OWNER) {
+      throw new AppError('Only the workspace owner can invite admins.', 403, ERROR_CODES.UNAUTHORIZED);
     }
 
     const normalizedEmail = email.toLowerCase().trim();
@@ -349,12 +376,12 @@ console.log('Hello, CollabCode!');
       throw new AppError('Workspace no longer exists.', 404, ERROR_CODES.NOT_FOUND);
     }
 
-    // Add or update membership
-    await Membership.findOneAndUpdate(
-      { workspaceId: invitation.workspaceId, userId },
-      { role: invitation.role },
-      { upsert: true, new: true }
-    );
+    // Add membership. Never change the role of an existing member here — otherwise
+    // an owner/admin accepting a member-level invite would demote themselves.
+    const existingMembership = await Membership.findOne({ workspaceId: invitation.workspaceId, userId });
+    if (!existingMembership) {
+      await Membership.create({ workspaceId: invitation.workspaceId, userId, role: invitation.role });
+    }
 
     invitation.status = 'accepted';
     await invitation.save();
@@ -366,9 +393,9 @@ console.log('Hello, CollabCode!');
     };
   }
 
-  async updateMemberRole(workspaceId, targetUserId, newRole, requesterId) {
-    if (!Object.values(ROLES).includes(newRole)) {
-      throw new AppError('Invalid role specified.', 422, ERROR_CODES.VALIDATION_ERROR);
+  async updateMemberRole(workspaceId, targetUserId, newRole, requesterId, requesterRole = ROLES.MEMBER) {
+    if (!ASSIGNABLE_ROLES.includes(newRole)) {
+      throw new AppError(`Role must be one of: ${ASSIGNABLE_ROLES.join(', ')}.`, 422, ERROR_CODES.VALIDATION_ERROR);
     }
 
     const workspace = await Workspace.findById(workspaceId);
@@ -376,13 +403,18 @@ console.log('Hello, CollabCode!');
       throw new AppError('Workspace not found.', 404, ERROR_CODES.NOT_FOUND);
     }
 
-    if (workspace.ownerId.toString() === targetUserId && newRole !== ROLES.OWNER) {
-      throw new AppError('Cannot demote the workspace owner.', 400, ERROR_CODES.VALIDATION_ERROR);
+    if (workspace.ownerId.toString() === targetUserId) {
+      throw new AppError('Cannot change the role of the workspace owner.', 400, ERROR_CODES.VALIDATION_ERROR);
     }
 
     const member = await Membership.findOne({ workspaceId, userId: targetUserId });
     if (!member) {
       throw new AppError('Member not found in this workspace.', 404, ERROR_CODES.NOT_FOUND);
+    }
+
+    // Only the owner may grant admin or change another admin's role
+    if (requesterRole !== ROLES.OWNER && (newRole === ROLES.ADMIN || member.role !== ROLES.MEMBER)) {
+      throw new AppError('Only the workspace owner can manage admin roles.', 403, ERROR_CODES.UNAUTHORIZED);
     }
 
     member.role = newRole;
@@ -395,7 +427,7 @@ console.log('Hello, CollabCode!');
     };
   }
 
-  async removeMember(workspaceId, targetUserId, requesterId) {
+  async removeMember(workspaceId, targetUserId, requesterId, requesterRole = ROLES.MEMBER) {
     const workspace = await Workspace.findById(workspaceId);
     if (!workspace) {
       throw new AppError('Workspace not found.', 404, ERROR_CODES.NOT_FOUND);
@@ -405,10 +437,17 @@ console.log('Hello, CollabCode!');
       throw new AppError('Cannot remove the workspace owner.', 400, ERROR_CODES.VALIDATION_ERROR);
     }
 
-    const deleted = await Membership.findOneAndDelete({ workspaceId, userId: targetUserId });
-    if (!deleted) {
+    const target = await Membership.findOne({ workspaceId, userId: targetUserId });
+    if (!target) {
       throw new AppError('Member not found.', 404, ERROR_CODES.NOT_FOUND);
     }
+
+    // Admins may remove members (or themselves), but only the owner may remove another admin
+    if (target.role === ROLES.ADMIN && requesterRole !== ROLES.OWNER && targetUserId !== requesterId) {
+      throw new AppError('Only the workspace owner can remove admins.', 403, ERROR_CODES.UNAUTHORIZED);
+    }
+
+    await Membership.deleteOne({ _id: target._id });
 
     return true;
   }

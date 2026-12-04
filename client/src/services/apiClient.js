@@ -16,8 +16,16 @@ export function getAccessToken() {
   return inMemoryAccessToken;
 }
 
+// Vite only exposes VITE_* variables by default (see envPrefix in vite.config.js).
+// Empty string = same origin (the Vite dev proxy forwards /api and /socket.io).
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.API_BASE_URL ||
+  ''
+).replace(/\/+$/, '');
+
 const apiClient = axios.create({
-  baseURL: `${import.meta.env.API_BASE_URL || ''}/api/v1`,
+  baseURL: `${API_BASE_URL}/api/v1`,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json'
@@ -35,20 +43,33 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Refresh deduplication queue
-let isRefreshing = false;
-let failedQueue = [];
+// Single in-flight refresh request shared by every caller. Refresh tokens are rotated
+// on each use, so two parallel refreshes (React StrictMode double effects, several
+// requests hitting 401 at once) would make the second one fail and log the user out.
+let refreshPromise = null;
 
-const processQueue = (error, token = null) => {
-  failedQueue.forEach((prom) => {
-    if (error) {
-      prom.reject(error);
-    } else {
-      prom.resolve(token);
-    }
-  });
-  failedQueue = [];
-};
+export function refreshAccessToken() {
+  if (!refreshPromise) {
+    refreshPromise = axios
+      .post(`${API_BASE_URL}/api/v1/auth/refresh`, {}, { withCredentials: true })
+      .then((response) => {
+        const newAccessToken = response.data?.data?.accessToken;
+        if (!newAccessToken) {
+          throw new Error('Refresh response did not include an access token.');
+        }
+        setAccessToken(newAccessToken);
+        return newAccessToken;
+      })
+      .catch((err) => {
+        setAccessToken(null);
+        throw err.response?.data?.error || { message: err.message || 'Session expired.' };
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
 
 // Response interceptor: handle 401 with transparent refresh
 apiClient.interceptors.response.use(
@@ -70,36 +91,14 @@ apiClient.interceptors.response.use(
       return Promise.reject(errResponse);
     }
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          failedQueue.push({ resolve, reject });
-        })
-          .then((token) => {
-            originalRequest.headers.Authorization = `Bearer ${token}`;
-            return apiClient(originalRequest);
-          })
-          .catch((err) => Promise.reject(err));
-      }
-
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
       originalRequest._retry = true;
-      isRefreshing = true;
-
       try {
-        const response = await axios.post('/api/v1/auth/refresh', {}, { withCredentials: true });
-        const newAccessToken = response.data?.data?.accessToken;
-
-        setAccessToken(newAccessToken);
-        processQueue(null, newAccessToken);
-
+        const newAccessToken = await refreshAccessToken();
         originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
         return apiClient(originalRequest);
       } catch (refreshErr) {
-        processQueue(refreshErr, null);
-        setAccessToken(null);
         return Promise.reject(refreshErr);
-      } finally {
-        isRefreshing = false;
       }
     }
 

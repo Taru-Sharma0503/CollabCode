@@ -1,25 +1,19 @@
 import { io } from 'socket.io-client';
-import { getAccessToken } from '../services/apiClient';
+import { getAccessToken, API_BASE_URL } from '../services/apiClient';
 
 let socket = null;
 
 export function getSocket() {
-  if (socket && socket.connected) {
-    return socket;
-  }
-
-  const token = getAccessToken();
-  if (!token) {
-    if (socket) {
-      socket.disconnect();
-      socket = null;
-    }
+  if (!getAccessToken()) {
+    disconnectSocket();
     return null;
   }
 
   if (!socket) {
-    socket = io('/', {
-      auth: { token },
+    socket = io(API_BASE_URL || '/', {
+      // Function form: evaluated on every (re)connection attempt, so reconnects use the
+      // current access token instead of the one that was valid when the socket was created.
+      auth: (cb) => cb({ token: getAccessToken() }),
       transports: ['websocket', 'polling'],
       autoConnect: true,
       reconnection: true,
@@ -34,11 +28,8 @@ export function getSocket() {
     socket.on('connect_error', (err) => {
       console.warn('[Socket] Connection error:', err.message);
     });
-  } else {
-    socket.auth = { token };
-    if (!socket.connected) {
-      socket.connect();
-    }
+  } else if (!socket.connected && !socket.active) {
+    socket.connect();
   }
 
   return socket;

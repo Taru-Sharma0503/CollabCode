@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Folder,
   FolderOpen,
@@ -13,6 +13,12 @@ import {
   ChevronRight,
   ChevronDown
 } from 'lucide-react';
+
+// "index.js" -> "index-copy.js" (keeps the extension so syntax highlighting still works)
+function makeCopyName(fileName) {
+  const dot = fileName.lastIndexOf('.');
+  return dot > 0 ? `${fileName.slice(0, dot)}-copy${fileName.slice(dot)}` : `${fileName}-copy`;
+}
 import Modal from '../common/Modal';
 import Input from '../common/Input';
 import Button from '../common/Button';
@@ -56,18 +62,16 @@ export default function FileExplorer({
     e.preventDefault();
     if (!itemName.trim()) return;
 
-    if (modalType === 'create_file') {
+    if (modalType === 'create_file' || modalType === 'create_folder') {
       onCreateFile({
         name: itemName.trim(),
-        type: 'file',
+        type: modalType === 'create_file' ? 'file' : 'folder',
         parentId: targetItem ? targetItem.id : null
       });
-    } else if (modalType === 'create_folder') {
-      onCreateFile({
-        name: itemName.trim(),
-        type: 'folder',
-        parentId: targetItem ? targetItem.id : null
-      });
+      // Expand the folder the new item was created in so it is visible
+      if (targetItem) {
+        setOpenFolders((prev) => new Set(prev).add(targetItem.id));
+      }
     } else if (modalType === 'rename') {
       onRenameFile(targetItem.id, itemName.trim());
     }
@@ -77,8 +81,18 @@ export default function FileExplorer({
     setTargetItem(null);
   };
 
+  const uniqueFiles = useMemo(() => {
+    const seen = new Set();
+    return files.filter((f) => {
+      const id = f.id || f._id;
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  }, [files]);
+
   const renderTree = (parentId = null, depth = 0) => {
-    const items = files.filter((f) => (f.parentId || null) === parentId);
+    const items = uniqueFiles.filter((f) => (f.parentId || null) === parentId);
 
     // Folders first, then files sorted alphabetically
     items.sort((a, b) => {
@@ -116,6 +130,34 @@ export default function FileExplorer({
             </div>
 
             <div className="opacity-0 group-hover:opacity-100 flex items-center space-x-1">
+              {isFolder && (
+                <>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTargetItem(item);
+                      setItemName('');
+                      setModalType('create_file');
+                    }}
+                    title="New file in folder"
+                    className="p-1 hover:text-text-main"
+                  >
+                    <FilePlus className="w-3 h-3" />
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTargetItem(item);
+                      setItemName('');
+                      setModalType('create_folder');
+                    }}
+                    title="New folder in folder"
+                    className="p-1 hover:text-text-main"
+                  >
+                    <FolderPlus className="w-3 h-3" />
+                  </button>
+                </>
+              )}
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -132,7 +174,7 @@ export default function FileExplorer({
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    onDuplicateFile(item.id, `${item.name}.copy`);
+                    onDuplicateFile(item.id, makeCopyName(item.name));
                   }}
                   title="Duplicate"
                   className="p-1 hover:text-text-main"
@@ -205,8 +247,8 @@ export default function FileExplorer({
         isOpen={!!modalType}
         onClose={() => setModalType(null)}
         title={
-          modalType === 'create_file' ? 'Create New File' :
-          modalType === 'create_folder' ? 'Create New Folder' :
+          modalType === 'create_file' ? (targetItem ? `New File in ${targetItem.name}` : 'Create New File') :
+          modalType === 'create_folder' ? (targetItem ? `New Folder in ${targetItem.name}` : 'Create New Folder') :
           modalType === 'rename' ? 'Rename Item' : 'Action'
         }
       >

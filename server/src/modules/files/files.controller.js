@@ -66,15 +66,18 @@ class FilesController {
 
   async delete(req, res, next) {
     try {
-      await filesService.deleteFile(req.params.workspaceId, req.params.fileId);
+      const deletedIds = await filesService.deleteFile(req.params.workspaceId, req.params.fileId);
 
-      // Broadcast file:deleted event to workspace room
+      // Broadcast file:deleted event to workspace room (one per removed item so that
+      // clients also drop the children of a deleted folder)
       const io = req.app.get('io');
       if (io) {
-        io.to(ROOMS.workspace(req.params.workspaceId)).emit(SOCKET_EVENTS.FILE_DELETED, {
-          workspaceId: req.params.workspaceId,
-          fileId: req.params.fileId
-        });
+        for (const fileId of deletedIds) {
+          io.to(ROOMS.workspace(req.params.workspaceId)).emit(SOCKET_EVENTS.FILE_DELETED, {
+            workspaceId: req.params.workspaceId,
+            fileId
+          });
+        }
       }
 
       res.status(204).send();

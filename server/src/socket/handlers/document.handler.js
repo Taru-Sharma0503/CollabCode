@@ -3,6 +3,19 @@ const File = require('../../models/File');
 const documentManager = require('../../collaboration/documentManager');
 const { SOCKET_EVENTS, ROOMS } = require('../../../../shared/contracts/socketEvents');
 
+// Unload a document from server memory once no socket is editing it anymore
+function releaseDocumentIfUnused(io, workspaceId, fileId) {
+  const room = ROOMS.document(workspaceId, fileId);
+  const isUnused = () => {
+    const members = io.sockets.adapter.rooms.get(room);
+    return !members || members.size === 0;
+  };
+  if (!isUnused()) return;
+  documentManager.evict(workspaceId, fileId, isUnused).catch((err) => {
+    console.error('[Socket] Failed to release document:', err);
+  });
+}
+
 function registerDocumentHandlers(io, socket) {
   socket.on(SOCKET_EVENTS.DOCUMENT_JOIN, async (data, callback) => {
     try {
@@ -51,6 +64,7 @@ function registerDocumentHandlers(io, socket) {
       const { workspaceId, fileId } = data || {};
       if (workspaceId && fileId) {
         socket.leave(ROOMS.document(workspaceId, fileId));
+        releaseDocumentIfUnused(io, workspaceId, fileId);
       }
       if (typeof callback === 'function') callback({ ok: true });
     } catch (err) {
@@ -62,6 +76,16 @@ function registerDocumentHandlers(io, socket) {
     try {
       const { workspaceId, fileId, update } = data || {};
       if (!workspaceId || !fileId || !update) return;
+
+      // Only sockets that joined the document room (which verifies workspace
+      // membership) may modify the document.
+      if (!socket.rooms.has(ROOMS.document(workspaceId, fileId))) {
+        socket.emit(SOCKET_EVENTS.SERVER_ERROR, {
+          event: SOCKET_EVENTS.DOCUMENT_SYNC,
+          message: 'Join the document before sending updates.'
+        });
+        return;
+      }
 
       const updateBuffer = typeof update === 'string'
         ? Buffer.from(update, 'base64')
@@ -84,3 +108,4 @@ function registerDocumentHandlers(io, socket) {
 }
 
 module.exports = registerDocumentHandlers;
+module.exports.releaseDocumentIfUnused = releaseDocumentIfUnused;

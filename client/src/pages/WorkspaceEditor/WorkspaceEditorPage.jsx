@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import * as Y from 'yjs';
 import {
@@ -25,7 +25,7 @@ import { SOCKET_EVENTS } from '../../../../shared/contracts/socketEvents';
 
 import Navbar from '../../components/layout/Navbar';
 import FileExplorer from '../../components/FileExplorer/FileExplorer';
-import CollaborativeMonacoEditor from '../../components/Editor/MonacoEditor';
+import CollaborativeMonacoEditor, { getCollaboratorColor } from '../../components/Editor/MonacoEditor';
 import PresencePanel from '../../components/Presence/PresencePanel';
 import ChatPanel from '../../components/Chat/ChatPanel';
 import CommentsPanel from '../../components/Comments/CommentsPanel';
@@ -33,6 +33,32 @@ import ExecutionPanel from '../../components/ExecutionPanel/ExecutionPanel';
 import Modal from '../../components/common/Modal';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
+
+const FINAL_EXECUTION_STATUSES = ['completed', 'failed', 'cancelled', 'timed_out'];
+
+const getId = (item) => item?.id || item?._id;
+
+// Returns the ids of `rootId` and all of its descendants in a flat file list
+function collectDescendantIds(files, rootId) {
+  const ids = new Set([rootId]);
+  let added = true;
+  while (added) {
+    added = false;
+    for (const f of files) {
+      if (f.parentId && ids.has(f.parentId) && !ids.has(getId(f))) {
+        ids.add(getId(f));
+        added = true;
+      }
+    }
+  }
+  return ids;
+}
+
+function addUniqueFile(prev, file) {
+  const newId = getId(file);
+  if (prev.some((f) => getId(f) === newId)) return prev;
+  return [...prev, file];
+}
 
 export default function WorkspaceEditorPage() {
   const { workspaceId } = useParams();
@@ -54,16 +80,38 @@ export default function WorkspaceEditorPage() {
   const [execution, setExecution] = useState(null);
   const [outputChunks, setOutputChunks] = useState([]);
   const [isExecuting, setIsExecuting] = useState(false);
+  const [stdinValue, setStdinValue] = useState('');
+  // Id of the run started from this tab; executions of other collaborators in the
+  // same workspace are broadcast to the room too and must not leak into our console.
+  const executionIdRef = useRef(null);
+  const pendingSubmitRef = useRef(false);
 
   // Snapshot modal
   const [snapshotModalOpen, setSnapshotModalOpen] = useState(false);
   const [snapshotMessage, setSnapshotMessage] = useState('');
   const [creatingSnapshot, setCreatingSnapshot] = useState(false);
 
-  // Yjs provider state
+  // Yjs provider state (docFileId = the file the current ydoc belongs to)
   const [ydoc, setYdoc] = useState(null);
+  const [docFileId, setDocFileId] = useState(null);
+  const [provider, setProvider] = useState(null);
   const providerRef = useRef(null);
   const socketRef = useRef(null);
+
+  // Reload the file tree (e.g. after a revision restore replaced all files)
+  const reloadFiles = useCallback(async () => {
+    try {
+      const filesData = await fileApi.list(workspaceId);
+      const items = filesData.items || [];
+      setFiles(items);
+      setActiveFile((cur) => {
+        if (!cur) return items.find((f) => f.type === 'file') || null;
+        return items.find((f) => getId(f) === getId(cur)) || items.find((f) => f.type === 'file') || null;
+      });
+    } catch (err) {
+      console.error('Failed to reload files:', err);
+    }
+  }, [workspaceId]);
 
   // 1. Initial Load: Workspace, Files, Chat, Comments
   useEffect(() => {
@@ -107,12 +155,16 @@ export default function WorkspaceEditorPage() {
     if (!socket) return;
     socketRef.current = socket;
 
-    // Join workspace
-    socket.emit(SOCKET_EVENTS.WORKSPACE_JOIN, { workspaceId }, (ack) => {
-      if (ack?.ok && ack.presence) {
-        setCollaborators(ack.presence);
-      }
-    });
+    // Join workspace (and re-join after every reconnect: rooms are per connection)
+    const joinWorkspace = () => {
+      socket.emit(SOCKET_EVENTS.WORKSPACE_JOIN, { workspaceId }, (ack) => {
+        if (ack?.ok && ack.presence) {
+          setCollaborators(ack.presence);
+        }
+      });
+    };
+    joinWorkspace();
+    socket.on('connect', joinWorkspace);
 
     // Listen to presence updates
     const onPresenceUpdated = (presence) => {
@@ -132,20 +184,25 @@ export default function WorkspaceEditorPage() {
 
     // Listen to file tree changes
     const onFileCreated = (newFile) => {
-      setFiles((prev) => {
-        if (prev.some((f) => f.id === newFile.id)) return prev;
-        return [...prev, newFile];
-      });
+      setFiles((prev) => addUniqueFile(prev, newFile));
     };
 
     const onFileRenamed = (renamedFile) => {
-      setFiles((prev) => prev.map((f) => (f.id === renamedFile.id ? renamedFile : f)));
-      setActiveFile((cur) => (cur?.id === renamedFile.id ? renamedFile : cur));
+      const renamedId = renamedFile.id || renamedFile._id;
+      setFiles((prev) => prev.map((f) => ((f.id || f._id) === renamedId ? renamedFile : f)));
+      setActiveFile((cur) => ((cur?.id || cur?._id) === renamedId ? renamedFile : cur));
     };
 
     const onFileDeleted = ({ fileId }) => {
-      setFiles((prev) => prev.filter((f) => f.id !== fileId));
-      setActiveFile((cur) => (cur?.id === fileId ? null : cur));
+      setFiles((prev) => {
+        const removed = collectDescendantIds(prev, fileId);
+        setActiveFile((cur) => (cur && removed.has(getId(cur)) ? null : cur));
+        return prev.filter((f) => !removed.has(getId(f)));
+      });
+    };
+
+    const onWorkspaceRestored = () => {
+      reloadFiles();
     };
 
     // Listen to chat messages
@@ -155,23 +212,54 @@ export default function WorkspaceEditorPage() {
 
     // Listen to comment events
     const onCommentCreated = (comment) => {
-      setComments((prev) => [comment, ...prev]);
+      setComments((prev) => {
+        const commentId = comment.id || comment._id;
+        if (prev.some((c) => (c.id || c._id) === commentId)) return prev;
+        return [comment, ...prev];
+      });
+    };
+
+    const onCommentReplied = ({ commentId, reply }) => {
+      setComments((prev) =>
+        prev.map((c) => {
+          if ((c.id || c._id) === commentId) {
+            const replyId = reply.id || reply._id;
+            const exists = (c.replies || []).some((r) => (r.id || r._id) === replyId);
+            if (exists) return c;
+            return { ...c, replies: [...(c.replies || []), reply] };
+          }
+          return c;
+        })
+      );
     };
 
     const onCommentResolved = ({ commentId, status }) => {
       setComments((prev) =>
-        prev.map((c) => (c.id === commentId ? { ...c, status } : c))
+        prev.map((c) => ((c.id || c._id) === commentId ? { ...c, status } : c))
       );
     };
 
+    const onCommentDeleted = ({ commentId }) => {
+      setComments((prev) => prev.filter((c) => (c.id || c._id) !== commentId));
+    };
+
     // Listen to execution streaming
+    const isOwnExecution = (executionId) => {
+      if (executionIdRef.current) return executionIdRef.current === executionId;
+      // Our submit request is still in flight: accept events, they can only be ours
+      // or arrive before we know our id.
+      return pendingSubmitRef.current;
+    };
+
     const onExecOutput = (chunk) => {
+      if (!isOwnExecution(chunk.executionId)) return;
       setOutputChunks((prev) => [...prev, { stream: chunk.stream, text: chunk.chunk }]);
     };
 
     const onExecStatus = (statusData) => {
+      if (!isOwnExecution(statusData.executionId)) return;
       setExecution((prev) => ({ ...(prev || {}), ...statusData }));
-      if (statusData.status === 'completed' || statusData.status === 'failed' || statusData.status === 'cancelled') {
+      if (FINAL_EXECUTION_STATUSES.includes(statusData.status)) {
         setIsExecuting(false);
       }
     };
@@ -180,30 +268,39 @@ export default function WorkspaceEditorPage() {
     socket.on(SOCKET_EVENTS.FILE_CREATED, onFileCreated);
     socket.on(SOCKET_EVENTS.FILE_RENAMED, onFileRenamed);
     socket.on(SOCKET_EVENTS.FILE_DELETED, onFileDeleted);
+    socket.on(SOCKET_EVENTS.WORKSPACE_RESTORED, onWorkspaceRestored);
     socket.on(SOCKET_EVENTS.CHAT_MESSAGE, onChatMessage);
     socket.on(SOCKET_EVENTS.COMMENT_CREATED, onCommentCreated);
+    socket.on(SOCKET_EVENTS.COMMENT_REPLIED, onCommentReplied);
     socket.on(SOCKET_EVENTS.COMMENT_RESOLVED, onCommentResolved);
+    socket.on(SOCKET_EVENTS.COMMENT_DELETED, onCommentDeleted);
     socket.on(SOCKET_EVENTS.EXECUTION_OUTPUT, onExecOutput);
     socket.on(SOCKET_EVENTS.EXECUTION_STATUS, onExecStatus);
 
     return () => {
       socket.emit(SOCKET_EVENTS.WORKSPACE_LEAVE, { workspaceId });
+      socket.off('connect', joinWorkspace);
+      socket.off(SOCKET_EVENTS.WORKSPACE_RESTORED, onWorkspaceRestored);
       socket.off(SOCKET_EVENTS.PRESENCE_UPDATED, onPresenceUpdated);
       socket.off(SOCKET_EVENTS.FILE_CREATED, onFileCreated);
       socket.off(SOCKET_EVENTS.FILE_RENAMED, onFileRenamed);
       socket.off(SOCKET_EVENTS.FILE_DELETED, onFileDeleted);
       socket.off(SOCKET_EVENTS.CHAT_MESSAGE, onChatMessage);
       socket.off(SOCKET_EVENTS.COMMENT_CREATED, onCommentCreated);
+      socket.off(SOCKET_EVENTS.COMMENT_REPLIED, onCommentReplied);
       socket.off(SOCKET_EVENTS.COMMENT_RESOLVED, onCommentResolved);
+      socket.off(SOCKET_EVENTS.COMMENT_DELETED, onCommentDeleted);
       socket.off(SOCKET_EVENTS.EXECUTION_OUTPUT, onExecOutput);
       socket.off(SOCKET_EVENTS.EXECUTION_STATUS, onExecStatus);
     };
-  }, [workspaceId]);
+  }, [workspaceId, reloadFiles]);
 
   // 3. Document provider binding when activeFile changes
   useEffect(() => {
     if (!activeFile || activeFile.type !== 'file') {
       setYdoc(null);
+      setDocFileId(null);
+      setProvider(null);
       return;
     }
 
@@ -225,21 +322,25 @@ export default function WorkspaceEditorPage() {
     }
 
     // Connect Yjs provider
-    const provider = new SocketIOYjsProvider({
+    const newProvider = new SocketIOYjsProvider({
       workspaceId,
       fileId: activeFile.id,
       ydoc: doc,
       socket
     });
 
-    providerRef.current = provider;
+    providerRef.current = newProvider;
     setYdoc(doc);
+    setDocFileId(activeFile.id);
+    setProvider(newProvider);
 
     return () => {
       if (providerRef.current) {
         providerRef.current.destroy();
         providerRef.current = null;
       }
+      setProvider(null);
+      doc.destroy();
     };
   }, [activeFile?.id, workspaceId]);
 
@@ -247,7 +348,7 @@ export default function WorkspaceEditorPage() {
   const handleCreateFile = async (data) => {
     try {
       const res = await fileApi.create(workspaceId, data);
-      setFiles((prev) => [...prev, res.file]);
+      setFiles((prev) => addUniqueFile(prev, res.file));
       if (res.file.type === 'file') {
         setActiveFile(res.file);
       }
@@ -260,6 +361,7 @@ export default function WorkspaceEditorPage() {
     try {
       const res = await fileApi.update(workspaceId, fileId, { name: newName });
       setFiles((prev) => prev.map((f) => (f.id === fileId ? res.file : f)));
+      setActiveFile((cur) => (cur?.id === fileId ? res.file : cur));
     } catch (err) {
       alert(err.message || 'Failed to rename file');
     }
@@ -268,10 +370,12 @@ export default function WorkspaceEditorPage() {
   const handleDeleteFile = async (fileId) => {
     try {
       await fileApi.delete(workspaceId, fileId);
-      setFiles((prev) => prev.filter((f) => f.id !== fileId));
-      if (activeFile?.id === fileId) {
-        setActiveFile(null);
-      }
+      setFiles((prev) => {
+        // Deleting a folder also deletes everything inside it
+        const removed = collectDescendantIds(prev, fileId);
+        setActiveFile((cur) => (cur && removed.has(getId(cur)) ? null : cur));
+        return prev.filter((f) => !removed.has(getId(f)));
+      });
     } catch (err) {
       alert(err.message || 'Failed to delete file');
     }
@@ -280,7 +384,8 @@ export default function WorkspaceEditorPage() {
   const handleDuplicateFile = async (fileId, copyName) => {
     try {
       const res = await fileApi.duplicate(workspaceId, fileId, { name: copyName });
-      setFiles((prev) => [...prev, res.file]);
+      // The socket file:created event may already have added it
+      setFiles((prev) => addUniqueFile(prev, res.file));
     } catch (err) {
       alert(err.message || 'Failed to duplicate file');
     }
@@ -301,7 +406,14 @@ export default function WorkspaceEditorPage() {
   // Comments handlers
   const handleCreateComment = async (data) => {
     try {
-      await commentApi.create(workspaceId, data);
+      const res = await commentApi.create(workspaceId, data);
+      if (res?.comment) {
+        setComments((prev) => {
+          const commentId = res.comment.id || res.comment._id;
+          if (prev.some((c) => (c.id || c._id) === commentId)) return prev;
+          return [res.comment, ...prev];
+        });
+      }
     } catch (err) {
       alert(err.message || 'Failed to post comment');
     }
@@ -311,9 +423,15 @@ export default function WorkspaceEditorPage() {
     try {
       const res = await commentApi.reply(workspaceId, commentId, { body });
       setComments((prev) =>
-        prev.map((c) =>
-          c.id === commentId ? { ...c, replies: [...(c.replies || []), res.reply] } : c
-        )
+        prev.map((c) => {
+          if ((c.id || c._id) === commentId) {
+            const replyId = res.reply.id || res.reply._id;
+            const exists = (c.replies || []).some((r) => (r.id || r._id) === replyId);
+            if (exists) return c;
+            return { ...c, replies: [...(c.replies || []), res.reply] };
+          }
+          return c;
+        })
       );
     } catch (err) {
       alert(err.message || 'Failed to post reply');
@@ -350,19 +468,26 @@ export default function WorkspaceEditorPage() {
     if (!activeFile) return;
 
     setOutputChunks([]);
+    setExecution(null);
     setBottomOpen(true);
     setIsExecuting(true);
+    executionIdRef.current = null;
+    pendingSubmitRef.current = true;
 
     try {
       const res = await executionApi.submit(workspaceId, {
         fileId: activeFile.id,
         language: activeFile.language || 'javascript',
-        stdin: ''
+        stdin: stdinValue
       });
-      setExecution(res.execution);
+      executionIdRef.current = res.execution.id;
+      // Status events may have arrived before the HTTP response: keep the newest state
+      setExecution((prev) => ({ ...res.execution, ...(prev || {}) }));
     } catch (err) {
       setOutputChunks([{ stream: 'stderr', text: err.message || 'Execution submission failed.' }]);
       setIsExecuting(false);
+    } finally {
+      pendingSubmitRef.current = false;
     }
   };
 
@@ -443,9 +568,49 @@ export default function WorkspaceEditorPage() {
               ) : (
                 <span className="text-xs text-text-muted italic px-2">No file open</span>
               )}
+
+              {/* Active file collaborators avatar list */}
+              {activeFile && (
+                <div className="flex items-center space-x-1 pl-2">
+                  {collaborators
+                    .filter(
+                      (c) =>
+                        c.userId !== user?.id &&
+                        c.activeFileId === activeFile.id &&
+                        c.status !== 'offline'
+                    )
+                    .map((c) => (
+                      <div
+                        key={c.userId}
+                        title={`${c.name}${c.cursor?.isTyping ? ' (typing...)' : ''}`}
+                        className="relative flex items-center justify-center w-5 h-5 rounded-full border text-[9px] font-bold overflow-hidden transition-transform hover:scale-110"
+                        style={{ borderColor: getCollaboratorColor(c.userId) }}
+                      >
+                        {c.avatarUrl ? (
+                          <img src={c.avatarUrl} alt={c.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <span style={{ color: getCollaboratorColor(c.userId) }}>
+                            {(c.name || 'U').charAt(0).toUpperCase()}
+                          </span>
+                        )}
+                        {c.cursor?.isTyping && (
+                          <span className="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse border border-bg-main" />
+                        )}
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center space-x-2 text-xs">
+              <button
+                onClick={() => setBottomOpen((open) => !open)}
+                className="flex items-center space-x-1 px-2.5 py-1 rounded bg-border text-text-main hover:bg-border-hover transition-colors font-medium"
+                title={bottomOpen ? 'Hide console' : 'Show console (output & stdin)'}
+              >
+                <Terminal className="w-3.5 h-3.5 text-accent" />
+                <span>Console</span>
+              </button>
               <button
                 onClick={() => setSnapshotModalOpen(true)}
                 className="flex items-center space-x-1 px-2.5 py-1 rounded bg-border text-text-main hover:bg-border-hover transition-colors font-medium"
@@ -466,11 +631,13 @@ export default function WorkspaceEditorPage() {
 
           {/* Monaco Editor Container */}
           <div className="flex-1 relative overflow-hidden bg-bg-editor">
-            {activeFile && ydoc ? (
+            {activeFile && ydoc && docFileId === activeFile.id ? (
               <CollaborativeMonacoEditor
                 activeFile={activeFile}
                 ydoc={ydoc}
-                provider={providerRef.current}
+                provider={provider}
+                collaborators={collaborators}
+                currentUserId={user?.id}
                 onCursorChange={(pos) => {
                   if (socketRef.current?.connected) {
                     socketRef.current.emit(SOCKET_EVENTS.PRESENCE_UPDATE, {
@@ -495,6 +662,8 @@ export default function WorkspaceEditorPage() {
               execution={execution}
               outputChunks={outputChunks}
               isExecuting={isExecuting}
+              stdinValue={stdinValue}
+              onStdinChange={setStdinValue}
               onCancel={handleCancelExecution}
               onClear={() => setOutputChunks([])}
             />
@@ -545,6 +714,7 @@ export default function WorkspaceEditorPage() {
               {rightTab === 'comments' && (
                 <CommentsPanel
                   comments={comments}
+                  files={files}
                   activeFile={activeFile}
                   onCreateComment={handleCreateComment}
                   onReplyComment={handleReplyComment}

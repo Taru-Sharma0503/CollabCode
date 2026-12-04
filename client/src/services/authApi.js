@@ -1,4 +1,4 @@
-import apiClient, { setAccessToken } from './apiClient';
+import apiClient, { setAccessToken, refreshAccessToken } from './apiClient';
 
 export const authApi = {
   async register(data) {
@@ -18,11 +18,8 @@ export const authApi = {
   },
 
   async refresh() {
-    const res = await apiClient.post('/auth/refresh');
-    if (res.data?.accessToken) {
-      setAccessToken(res.data.accessToken);
-    }
-    return res.data;
+    const accessToken = await refreshAccessToken();
+    return { accessToken };
   },
 
   async logout() {
