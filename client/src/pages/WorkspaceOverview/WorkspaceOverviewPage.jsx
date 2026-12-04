@@ -10,8 +10,10 @@ import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
 import Input from '../../components/common/Input';
 import Modal from '../../components/common/Modal';
+import { useToast } from '../../context/ToastContext';
 
 export default function WorkspaceOverviewPage() {
+  const toast = useToast();
   const { workspaceId } = useParams();
   const navigate = useNavigate();
 
@@ -110,7 +112,7 @@ export default function WorkspaceOverviewPage() {
       });
       setInviteEmail('');
     } catch (err) {
-      alert(err.message || 'Failed to send invite.');
+      toast.error(err.message || 'Failed to send invite.');
     } finally {
       setInviting(false);
     }

@@ -15,6 +15,7 @@ router.get('/compare', revisionsController.compare);
 router.get('/', revisionsController.list);
 router.post('/', revisionsController.create);
 router.get('/:revisionId', revisionsController.getById);
-router.post('/:revisionId/restore', revisionsController.restore);
+// Restoring overwrites everyone's files, so it's limited to admins and the owner.
+router.post('/:revisionId/restore', authorizeWorkspace(ROLES.ADMIN), revisionsController.restore);
 
 module.exports = router;

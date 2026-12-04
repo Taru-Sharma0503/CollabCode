@@ -19,9 +19,14 @@ const workspaceSchema = new mongoose.Schema(
       required: true,
       index: true
     },
+    // Concurrency token: bumped whenever the workspace's files are replaced (e.g. a restore)
     version: {
       type: Number,
       default: 1
+    },
+    // Last revision number handed out, so snapshots are numbered v1, v2, v3...
+    revisionCount: {
+      type: Number
     }
   },
   {

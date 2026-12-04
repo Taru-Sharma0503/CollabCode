@@ -1,14 +1,13 @@
-const { spawn } = require('child_process');
 const Execution = require('../../models/Execution');
 const File = require('../../models/File');
 const env = require('../../config/env');
-const { EXECUTION_STATUS, SUPPORTED_LANGUAGES, ERROR_CODES } = require('../../../../shared/contracts/constants');
+const { EXECUTION_STATUS, ERROR_CODES } = require('../../../../shared/contracts/constants');
 const { SOCKET_EVENTS, ROOMS } = require('../../../../shared/contracts/socketEvents');
 const { AppError } = require('../../middleware/errorHandler');
 const documentManager = require('../../collaboration/documentManager');
+const sandbox = require('./sandbox');
 
-const EXECUTION_TIMEOUT_MS = 5000;
-const MAX_OUTPUT_BYTES = 1024 * 1024; // cap captured stdout/stderr at 1 MB each
+const OUTPUT_FLUSH_INTERVAL_MS = 50; // batch output chunks instead of one socket event per write
 const FINAL_STATUSES = [
   EXECUTION_STATUS.COMPLETED,
   EXECUTION_STATUS.FAILED,
@@ -16,11 +15,37 @@ const FINAL_STATUSES = [
   EXECUTION_STATUS.CANCELLED
 ];
 
+function formatBytes(bytes) {
+  return bytes >= 1024 * 1024 ? `${Math.round(bytes / (1024 * 1024))} MB` : `${Math.round(bytes / 1024)} KB`;
+}
+
 class ExecutionsService {
   constructor() {
-    this.activeProcesses = new Map(); // executionId -> ChildProcess
+    this.activeProcesses = new Map(); // executionId -> { kill }
     this.cancelledExecutions = new Set(); // executionIds cancelled while running
     this.warnedAboutExternalService = false;
+    // Small worker pool: at most EXECUTION_CONCURRENCY programs run at once, the rest wait in order.
+    this.queue = [];
+    this.running = 0;
+  }
+
+  enqueue(job) {
+    this.queue.push(job);
+    this.drainQueue();
+  }
+
+  drainQueue() {
+    while (this.running < Math.max(1, env.EXECUTION_CONCURRENCY) && this.queue.length > 0) {
+      const job = this.queue.shift();
+      this.running += 1;
+      Promise.resolve()
+        .then(job)
+        .catch((err) => console.error('[Execution] Queued job crashed:', err))
+        .finally(() => {
+          this.running -= 1;
+          this.drainQueue();
+        });
+    }
   }
 
   async submitExecution(workspaceId, { fileId, language, stdin = '' }, io = null) {
@@ -32,7 +57,7 @@ class ExecutionsService {
     }
 
     const normalizedLang = language.toLowerCase().trim();
-    if (!['javascript', 'python'].includes(normalizedLang)) {
+    if (!Object.keys(sandbox.LANGUAGES).includes(normalizedLang)) {
       throw new AppError(`Unsupported language: "${language}". Allowed languages: javascript, python.`, 422, ERROR_CODES.VALIDATION_ERROR);
     }
 
@@ -58,10 +83,7 @@ class ExecutionsService {
       stderr: ''
     });
 
-    // Run execution asynchronously outside main event loop
-    setImmediate(() => {
-      this.executeJob(execution.id, workspaceId, file.content || '', normalizedLang, stdin, io);
-    });
+    this.enqueue(() => this.executeJob(execution.id, workspaceId, file.content || '', normalizedLang, stdin, io));
 
     return {
       id: execution.id,
@@ -91,19 +113,18 @@ class ExecutionsService {
         });
       }
 
-      // An external execution provider is not implemented yet; fall back to the
-      // local sandbox instead of crashing every job with "not a function".
       if (env.EXECUTION_SERVICE_URL && !this.warnedAboutExternalService) {
         this.warnedAboutExternalService = true;
-        console.warn('[Execution] EXECUTION_SERVICE_URL is set but no external runner is implemented; using local sandbox.');
+        console.warn('[Execution] EXECUTION_SERVICE_URL is set but no external runner is implemented; using the built-in sandbox.');
       }
 
-      // Isolated subprocess execution with strict limits
-      await this.runSandboxedSubprocess(execution, code, language, stdin, io, room, startTime);
+      // Never fall back to running user code unsandboxed: fail loudly instead.
+      await sandbox.assertSandboxAvailable();
+      await this.runSandboxed(execution, code, language, stdin, io, room, startTime);
     } catch (err) {
-      console.error(`[Execution] Job ${executionId} failed:`, err);
+      console.error(`[Execution] Job ${executionId} failed:`, err.message);
       await Execution.updateOne(
-        { _id: executionId },
+        { _id: executionId, status: { $ne: EXECUTION_STATUS.CANCELLED } },
         {
           status: EXECUTION_STATUS.FAILED,
           stderr: err.message,
@@ -111,6 +132,7 @@ class ExecutionsService {
         }
       );
       if (io) {
+        io.to(room).emit(SOCKET_EVENTS.EXECUTION_OUTPUT, { executionId, stream: 'stderr', chunk: `${err.message}\n` });
         io.to(room).emit(SOCKET_EVENTS.EXECUTION_STATUS, {
           executionId,
           status: EXECUTION_STATUS.FAILED,
@@ -120,41 +142,58 @@ class ExecutionsService {
     }
   }
 
-  runSandboxedSubprocess(execution, code, language, stdin, io, room, startTime) {
+  async runSandboxed(execution, code, language, stdin, io, room, startTime) {
+    const executionId = execution.id;
+    const maxOutput = env.EXECUTION_MAX_OUTPUT_BYTES;
+    const timeoutMs = env.EXECUTION_TIMEOUT_MS;
+
+    const { proc, kill, cleanup } = await sandbox.startSandboxedProcess({ executionId, language, code });
+    this.activeProcesses.set(executionId, { kill });
+
     return new Promise((resolve) => {
-      const executionId = execution.id;
-      let cmd, args;
-
-      if (language === 'javascript') {
-        cmd = 'node';
-        args = ['--max-old-space-size=64', '-e', code];
-      } else if (language === 'python') {
-        cmd = 'python';
-        args = ['-c', code];
-      }
-
-      let stdoutAccumulator = '';
-      let stderrAccumulator = '';
+      const captured = { stdout: '', stderr: '' };
+      const pending = { stdout: '', stderr: '' };
+      let outputBytes = 0;
+      let outputLimitHit = false;
       let isTimedOut = false;
       let settled = false;
+      let flushTimer = null;
 
-      const appendCapped = (current, text) => {
-        if (current.length >= MAX_OUTPUT_BYTES) return current;
-        const next = current + text;
-        return next.length > MAX_OUTPUT_BYTES
-          ? `${next.slice(0, MAX_OUTPUT_BYTES)}\n[Output truncated]`
-          : next;
+      const flush = () => {
+        flushTimer = null;
+        if (!io) return;
+        for (const stream of ['stdout', 'stderr']) {
+          if (pending[stream]) {
+            io.to(room).emit(SOCKET_EVENTS.EXECUTION_OUTPUT, { executionId, stream, chunk: pending[stream] });
+            pending[stream] = '';
+          }
+        }
       };
 
-      // NOTE: no spawn `timeout` option — it would SIGTERM the process before our
-      // watchdog fires and the run would be reported as "failed" instead of "timed_out".
-      const proc = spawn(cmd, args, {
-        env: { PATH: process.env.PATH },
-        stdio: ['pipe', 'pipe', 'pipe'],
-        windowsHide: true
-      });
+      const push = (stream, text) => {
+        captured[stream] += text;
+        pending[stream] += text;
+        if (!flushTimer) flushTimer = setTimeout(flush, OUTPUT_FLUSH_INTERVAL_MS);
+      };
 
-      this.activeProcesses.set(executionId, proc);
+      const onData = (stream) => (chunk) => {
+        if (outputLimitHit) return;
+        let text = chunk.toString();
+        const remaining = maxOutput - outputBytes;
+        if (Buffer.byteLength(text) > remaining) {
+          text = Buffer.from(text).subarray(0, Math.max(0, remaining)).toString();
+          outputLimitHit = true;
+        }
+        outputBytes += Buffer.byteLength(text);
+        if (text) push(stream, text);
+        if (outputLimitHit) {
+          push('stderr', `\n[Output limit of ${formatBytes(maxOutput)} reached. The program was stopped.]\n`);
+          kill();
+        }
+      };
+
+      proc.stdout?.on('data', onData('stdout'));
+      proc.stderr?.on('data', onData('stderr'));
 
       // Always close stdin, otherwise programs that read input (input(), readline)
       // block until the timeout even when no stdin was provided.
@@ -164,74 +203,79 @@ class ExecutionsService {
         proc.stdin.end();
       }
 
-      // Stream stdout chunks
-      proc.stdout?.on('data', (chunk) => {
-        const text = chunk.toString();
-        stdoutAccumulator = appendCapped(stdoutAccumulator, text);
-        if (io) {
-          io.to(room).emit(SOCKET_EVENTS.EXECUTION_OUTPUT, {
-            executionId,
-            stream: 'stdout',
-            chunk: text
-          });
-        }
-      });
-
-      // Stream stderr chunks
-      proc.stderr?.on('data', (chunk) => {
-        const text = chunk.toString();
-        stderrAccumulator = appendCapped(stderrAccumulator, text);
-        if (io) {
-          io.to(room).emit(SOCKET_EVENTS.EXECUTION_OUTPUT, {
-            executionId,
-            stream: 'stderr',
-            chunk: text
-          });
-        }
-      });
-
-      // Timeout watchdog
+      // Host-side watchdog. In Docker mode the container enforces the limit itself; this
+      // backstop also allows for container start-up time.
+      const watchdogMs = sandbox.sandboxMode() === 'docker' ? timeoutMs + 10_000 : timeoutMs;
       const timer = setTimeout(() => {
         isTimedOut = true;
-        proc.kill('SIGKILL');
-      }, EXECUTION_TIMEOUT_MS);
+        kill();
+      }, watchdogMs);
 
-      proc.on('close', async (exitCode) => {
+      const finish = async (exitCode, spawnError = null) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        if (flushTimer) clearTimeout(flushTimer);
         this.activeProcesses.delete(executionId);
+        cleanup();
         const duration = Date.now() - startTime;
+
+        if (spawnError) {
+          captured.stderr += spawnError.message;
+          push('stderr', spawnError.message);
+        }
 
         // Cancelled by a user: cancelExecution already stored/broadcast the final status
         if (this.cancelledExecutions.has(executionId)) {
           this.cancelledExecutions.delete(executionId);
+          flush();
           await Execution.updateOne(
             { _id: executionId },
-            { stdout: stdoutAccumulator, stderr: stderrAccumulator, exitCode: exitCode ?? -1, duration }
+            { stdout: captured.stdout, stderr: captured.stderr, exitCode: exitCode ?? -1, duration }
           );
           resolve();
           return;
         }
 
-        let finalStatus = EXECUTION_STATUS.COMPLETED;
-        if (isTimedOut) {
-          finalStatus = EXECUTION_STATUS.TIMED_OUT;
-          stderrAccumulator += `\n[Execution timed out after ${EXECUTION_TIMEOUT_MS}ms limit]`;
-        } else if (exitCode !== 0) {
-          finalStatus = EXECUTION_STATUS.FAILED;
-        }
+        // SIGKILL from the in-container `timeout`, or the host watchdog firing
+        const killed = exitCode === 137 || exitCode === 124;
+        const ranOutOfTime = isTimedOut || (killed && !outputLimitHit && duration >= timeoutMs);
 
-        await Execution.updateOne(
-          { _id: executionId },
+        let finalStatus = EXECUTION_STATUS.COMPLETED;
+        if (ranOutOfTime) {
+          finalStatus = EXECUTION_STATUS.TIMED_OUT;
+          push('stderr', `\n[Execution timed out after ${timeoutMs}ms limit]\n`);
+        } else if (spawnError || outputLimitHit || exitCode !== 0) {
+          finalStatus = EXECUTION_STATUS.FAILED;
+          const sandboxProblem = sandbox.describeSandboxFailure(exitCode, captured.stderr);
+          if (sandboxProblem) {
+            push('stderr', `\n${sandboxProblem}\n`);
+          } else if (killed && !outputLimitHit) {
+            push('stderr', `\n[Program was killed. It may have exceeded the ${env.EXECUTION_MEMORY_MB} MB memory limit.]\n`);
+          }
+        }
+        flush();
+
+        // Only overwrite the status if nobody cancelled the run in the meantime (for example
+        // while the sandbox was still starting).
+        const result = await Execution.updateOne(
+          { _id: executionId, status: EXECUTION_STATUS.RUNNING },
           {
             status: finalStatus,
-            stdout: stdoutAccumulator,
-            stderr: stderrAccumulator,
+            stdout: captured.stdout,
+            stderr: captured.stderr,
             exitCode: exitCode ?? -1,
             duration
           }
         );
+        if (result.modifiedCount === 0) {
+          await Execution.updateOne(
+            { _id: executionId },
+            { stdout: captured.stdout, stderr: captured.stderr, exitCode: exitCode ?? -1, duration }
+          );
+          resolve();
+          return;
+        }
 
         if (io) {
           io.to(room).emit(SOCKET_EVENTS.EXECUTION_STATUS, {
@@ -243,34 +287,10 @@ class ExecutionsService {
         }
 
         resolve();
-      });
+      };
 
-      proc.on('error', async (err) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        this.activeProcesses.delete(executionId);
-        const duration = Date.now() - startTime;
-
-        await Execution.updateOne(
-          { _id: executionId },
-          {
-            status: EXECUTION_STATUS.FAILED,
-            stderr: err.message,
-            duration
-          }
-        );
-
-        if (io) {
-          io.to(room).emit(SOCKET_EVENTS.EXECUTION_STATUS, {
-            executionId,
-            status: EXECUTION_STATUS.FAILED,
-            error: err.message
-          });
-        }
-
-        resolve();
-      });
+      proc.on('close', (exitCode) => finish(exitCode));
+      proc.on('error', (err) => finish(-1, err));
     });
   }
 
@@ -310,9 +330,8 @@ class ExecutionsService {
     }
 
     if (this.activeProcesses.has(executionId)) {
-      const proc = this.activeProcesses.get(executionId);
       this.cancelledExecutions.add(executionId);
-      proc.kill('SIGKILL');
+      this.activeProcesses.get(executionId).kill();
     }
 
     execution.status = EXECUTION_STATUS.CANCELLED;

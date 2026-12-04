@@ -7,8 +7,10 @@ import AppLayout from '../../components/layout/AppLayout';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
 import DiffViewer from '../../components/DiffViewer/DiffViewer';
+import { useToast } from '../../context/ToastContext';
 
 export default function RevisionHistoryPage() {
+  const toast = useToast();
   const { workspaceId } = useParams();
 
   const [workspace, setWorkspace] = useState(null);
@@ -107,6 +109,9 @@ export default function RevisionHistoryPage() {
     setFromRevId(baseId);
   };
 
+  // Restoring overwrites everyone's files, so the server only allows admins and the owner.
+  const canRestore = workspace?.role === 'owner' || workspace?.role === 'admin';
+
   const handleRestore = async (revisionId) => {
     if (!window.confirm('Restore workspace to this historical version? Current changes will be automatically backed up.')) {
       return;
@@ -115,10 +120,11 @@ export default function RevisionHistoryPage() {
     setRestoring(true);
     try {
       await revisionApi.restore(workspaceId, revisionId, workspace?.version);
-      alert('Workspace successfully restored!');
-      window.location.reload();
+      toast.success('Workspace restored. Reloading...');
+      // Give the confirmation a moment to show before reloading the restored files
+      setTimeout(() => window.location.reload(), 1200);
     } catch (err) {
-      alert(err.message || 'Restore failed.');
+      toast.error(err.message || 'Restore failed.');
     } finally {
       setRestoring(false);
     }
@@ -216,6 +222,7 @@ export default function RevisionHistoryPage() {
                           </div>
                           <h4 className="text-xs font-semibold text-text-main mt-1">{rev.message}</h4>
                         </div>
+                        {canRestore && (
                         <Button
                           size="sm"
                           variant="ghost"
@@ -226,6 +233,7 @@ export default function RevisionHistoryPage() {
                         >
                           Restore
                         </Button>
+                        )}
                       </div>
 
                       <div className="flex items-center justify-between text-[11px] text-text-muted">

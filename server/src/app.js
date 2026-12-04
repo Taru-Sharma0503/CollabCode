@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const env = require('./config/env');
 const apiRoutes = require('./routes');
@@ -8,6 +9,13 @@ const { errorHandler, AppError } = require('./middleware/errorHandler');
 const { ERROR_CODES } = require('../../shared/contracts/constants');
 
 const app = express();
+
+// Behind a proxy (Render, Railway, Nginx) this makes req.ip the real client address,
+// which the rate limiters depend on.
+if (env.TRUST_PROXY) app.set('trust proxy', env.TRUST_PROXY);
+
+// Standard security headers. This server only returns JSON, so the strictest CSP is fine.
+app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } } }));
 
 // Security and parsing middleware
 app.use(cors({

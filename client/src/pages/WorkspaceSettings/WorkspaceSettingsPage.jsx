@@ -6,8 +6,10 @@ import AppLayout from '../../components/layout/AppLayout';
 import Card from '../../components/common/Card';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
+import { useToast } from '../../context/ToastContext';
 
 export default function WorkspaceSettingsPage() {
+  const toast = useToast();
   const { workspaceId } = useParams();
   const navigate = useNavigate();
 
@@ -43,9 +45,9 @@ export default function WorkspaceSettingsPage() {
     setSaving(true);
     try {
       await workspaceApi.update(workspaceId, { name, description });
-      alert('Workspace updated successfully.');
+      toast.success('Workspace updated successfully.');
     } catch (err) {
-      alert(err.message || 'Failed to update workspace.');
+      toast.error(err.message || 'Failed to update workspace.');
     } finally {
       setSaving(false);
     }
@@ -58,7 +60,7 @@ export default function WorkspaceSettingsPage() {
         prev.map((m) => (m.userId === userId ? { ...m, role: newRole } : m))
       );
     } catch (err) {
-      alert(err.message || 'Failed to update member role.');
+      toast.error(err.message || 'Failed to update member role.');
     }
   };
 
@@ -69,14 +71,14 @@ export default function WorkspaceSettingsPage() {
       await workspaceApi.removeMember(workspaceId, userId);
       setMembers((prev) => prev.filter((m) => m.userId !== userId));
     } catch (err) {
-      alert(err.message || 'Failed to remove member.');
+      toast.error(err.message || 'Failed to remove member.');
     }
   };
 
   const handleDeleteWorkspace = async () => {
     const confirmation = prompt(`To delete this workspace permanently, type "${workspace?.name}":`);
     if (confirmation !== workspace?.name) {
-      alert('Workspace name does not match. Deletion aborted.');
+      toast.error('Workspace name does not match. Deletion aborted.');
       return;
     }
 
@@ -85,7 +87,7 @@ export default function WorkspaceSettingsPage() {
       await workspaceApi.delete(workspaceId);
       navigate('/dashboard');
     } catch (err) {
-      alert(err.message || 'Failed to delete workspace.');
+      toast.error(err.message || 'Failed to delete workspace.');
     } finally {
       setDeleting(false);
     }

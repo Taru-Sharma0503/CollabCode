@@ -181,4 +181,36 @@ describe('Phase 1 — Foundation & Authentication Integration Tests', () => {
 
     assert.strictEqual(refreshRes.status, 401);
   });
+
+  test('POST /api/v1/auth/login - Blocks brute force after 5 failed attempts for an email', async () => {
+    const reg = await request(app).post('/api/v1/auth/register').send({
+      name: 'Brute Target',
+      email: 'brute@example.com',
+      password: 'Password123!',
+      confirmPassword: 'Password123!'
+    });
+    assert.strictEqual(reg.status, 201);
+
+    for (let i = 0; i < 5; i++) {
+      const res = await request(app).post('/api/v1/auth/login').send({ email: 'brute@example.com', password: 'nope' });
+      assert.strictEqual(res.status, 401);
+    }
+
+    const blocked = await request(app).post('/api/v1/auth/login').send({ email: 'brute@example.com', password: 'nope' });
+    assert.strictEqual(blocked.status, 429);
+    assert.strictEqual(blocked.body.error.code, 'RATE_LIMIT_EXCEEDED');
+    assert.ok(blocked.headers['retry-after']);
+
+    // Even the right password is refused while the email is locked out...
+    const correct = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'brute@example.com', password: 'Password123!' });
+    assert.strictEqual(correct.status, 429);
+
+    // ...but other accounts are unaffected
+    const other = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: testUser.email, password: testUser.password });
+    assert.notStrictEqual(other.status, 429);
+  });
 });

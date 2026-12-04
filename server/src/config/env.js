@@ -42,8 +42,22 @@ const env = {
   COOKIE_SECURE: process.env.COOKIE_SECURE === 'true',
   COOKIE_SAME_SITE: process.env.COOKIE_SAME_SITE || 'lax',
   PASSWORD_RESET_BASE_URL: process.env.PASSWORD_RESET_BASE_URL || 'http://localhost:5173/reset-password',
+  // Number of proxy hops in front of the server (e.g. 1 on Render/Railway). Empty = none.
+  TRUST_PROXY: /^\d+$/.test(process.env.TRUST_PROXY || '') ? parseInt(process.env.TRUST_PROXY, 10) : process.env.TRUST_PROXY || '',
   EXECUTION_SERVICE_URL: process.env.EXECUTION_SERVICE_URL || '',
-  EXECUTION_SERVICE_SECRET: process.env.EXECUTION_SERVICE_SECRET || ''
+  EXECUTION_SERVICE_SECRET: process.env.EXECUTION_SERVICE_SECRET || '',
+
+  // Code execution sandbox. "docker" (default) runs each execution in a locked-down container.
+  // "unsafe-local" runs code directly on the host: development/tests only, refused in production.
+  EXECUTION_SANDBOX:
+    process.env.EXECUTION_SANDBOX || (process.env.NODE_ENV === 'test' ? 'unsafe-local' : 'docker'),
+  EXECUTION_IMAGE_JAVASCRIPT: process.env.EXECUTION_IMAGE_JAVASCRIPT || 'node:22-alpine',
+  EXECUTION_IMAGE_PYTHON: process.env.EXECUTION_IMAGE_PYTHON || 'python:3.12-alpine',
+  EXECUTION_TIMEOUT_MS: parseInt(process.env.EXECUTION_TIMEOUT_MS, 10) || 5000,
+  EXECUTION_MEMORY_MB: parseInt(process.env.EXECUTION_MEMORY_MB, 10) || 128,
+  EXECUTION_CPUS: parseFloat(process.env.EXECUTION_CPUS) || 0.5,
+  EXECUTION_MAX_OUTPUT_BYTES: parseInt(process.env.EXECUTION_MAX_OUTPUT_BYTES, 10) || 64 * 1024,
+  EXECUTION_CONCURRENCY: parseInt(process.env.EXECUTION_CONCURRENCY, 10) || 2
 };
 
 module.exports = env;

@@ -5,8 +5,10 @@ import AppLayout from '../../components/layout/AppLayout';
 import Card from '../../components/common/Card';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
+import { useToast } from '../../context/ToastContext';
 
 export default function AccountSettingsPage() {
+  const toast = useToast();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -61,7 +63,7 @@ export default function AccountSettingsPage() {
       await authApi.revokeSession(sessionId);
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
     } catch (err) {
-      alert(err.message || 'Failed to revoke session.');
+      toast.error(err.message || 'Failed to revoke session.');
     }
   };
 

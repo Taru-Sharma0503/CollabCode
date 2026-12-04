@@ -6,8 +6,10 @@ import AppLayout from '../../components/layout/AppLayout';
 import Card from '../../components/common/Card';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
+import { useToast } from '../../context/ToastContext';
 
 export default function ProfilePage() {
+  const toast = useToast();
   const { user, refreshUser } = useAuth();
   const [name, setName] = useState(user?.name || '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
@@ -24,7 +26,7 @@ export default function ProfilePage() {
       await refreshUser();
       setSuccess(true);
     } catch (err) {
-      alert(err.message || 'Failed to update profile.');
+      toast.error(err.message || 'Failed to update profile.');
     } finally {
       setSaving(false);
     }

@@ -417,4 +417,48 @@ describe('Regression tests for fixed bugs', () => {
     assert.strictEqual(ownerLeave.status, 400);
     assert.ok(await Membership.findOne({ workspaceId, userId: owner.id }));
   });
+
+  test('Revisions are numbered from v1 in a fresh workspace, and only admins can restore', async () => {
+    const ws = await request(app)
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Numbering WS', template: 'blank' });
+    const wsId = ws.body.data.workspace.id;
+    await Membership.create({ workspaceId: wsId, userId: member.id, role: 'member' });
+
+    const snap = (token, message) =>
+      request(app)
+        .post(`/api/v1/workspaces/${wsId}/revisions`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ message });
+
+    const first = await snap(owner.token, 'first');
+    assert.strictEqual(first.status, 201);
+    assert.strictEqual(first.body.data.revision.version, 1);
+
+    // Members can still take snapshots
+    const second = await snap(member.token, 'second');
+    assert.strictEqual(second.body.data.revision.version, 2);
+
+    const memberRestore = await request(app)
+      .post(`/api/v1/workspaces/${wsId}/revisions/${first.body.data.revision.id}/restore`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({});
+    assert.strictEqual(memberRestore.status, 403);
+
+    const ownerRestore = await request(app)
+      .post(`/api/v1/workspaces/${wsId}/revisions/${first.body.data.revision.id}/restore`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({});
+    assert.strictEqual(ownerRestore.status, 200);
+
+    // The automatic pre-restore backup takes the next number, with no gaps
+    const third = await snap(owner.token, 'third');
+    assert.strictEqual(third.body.data.revision.version, 4);
+    const list = await request(app)
+      .get(`/api/v1/workspaces/${wsId}/revisions`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    const versions = list.body.data.items.map((r) => r.version).sort((a, b) => a - b);
+    assert.deepStrictEqual(versions, [1, 2, 3, 4]);
+  });
 });

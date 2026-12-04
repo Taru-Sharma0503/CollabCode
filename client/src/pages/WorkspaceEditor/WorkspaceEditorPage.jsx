@@ -33,6 +33,7 @@ import ExecutionPanel from '../../components/ExecutionPanel/ExecutionPanel';
 import Modal from '../../components/common/Modal';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
+import { useToast } from '../../context/ToastContext';
 
 const FINAL_EXECUTION_STATUSES = ['completed', 'failed', 'cancelled', 'timed_out'];
 
@@ -61,6 +62,7 @@ function addUniqueFile(prev, file) {
 }
 
 export default function WorkspaceEditorPage() {
+  const toast = useToast();
   const { workspaceId } = useParams();
   const { user } = useAuth();
 
@@ -95,6 +97,8 @@ export default function WorkspaceEditorPage() {
   const [ydoc, setYdoc] = useState(null);
   const [docFileId, setDocFileId] = useState(null);
   const [provider, setProvider] = useState(null);
+  // 'connecting' until the server has sent the file's content, then 'synced'
+  const [syncStatus, setSyncStatus] = useState('connecting');
   const providerRef = useRef(null);
   const socketRef = useRef(null);
 
@@ -330,6 +334,7 @@ export default function WorkspaceEditorPage() {
     });
 
     providerRef.current = newProvider;
+    newProvider.on('status', setSyncStatus);
     setYdoc(doc);
     setDocFileId(activeFile.id);
     setProvider(newProvider);
@@ -353,7 +358,7 @@ export default function WorkspaceEditorPage() {
         setActiveFile(res.file);
       }
     } catch (err) {
-      alert(err.message || 'Failed to create file');
+      toast.error(err.message || 'Failed to create file');
     }
   };
 
@@ -363,7 +368,7 @@ export default function WorkspaceEditorPage() {
       setFiles((prev) => prev.map((f) => (f.id === fileId ? res.file : f)));
       setActiveFile((cur) => (cur?.id === fileId ? res.file : cur));
     } catch (err) {
-      alert(err.message || 'Failed to rename file');
+      toast.error(err.message || 'Failed to rename file');
     }
   };
 
@@ -377,7 +382,7 @@ export default function WorkspaceEditorPage() {
         return prev.filter((f) => !removed.has(getId(f)));
       });
     } catch (err) {
-      alert(err.message || 'Failed to delete file');
+      toast.error(err.message || 'Failed to delete file');
     }
   };
 
@@ -387,7 +392,7 @@ export default function WorkspaceEditorPage() {
       // The socket file:created event may already have added it
       setFiles((prev) => addUniqueFile(prev, res.file));
     } catch (err) {
-      alert(err.message || 'Failed to duplicate file');
+      toast.error(err.message || 'Failed to duplicate file');
     }
   };
 
@@ -415,7 +420,7 @@ export default function WorkspaceEditorPage() {
         });
       }
     } catch (err) {
-      alert(err.message || 'Failed to post comment');
+      toast.error(err.message || 'Failed to post comment');
     }
   };
 
@@ -434,7 +439,7 @@ export default function WorkspaceEditorPage() {
         })
       );
     } catch (err) {
-      alert(err.message || 'Failed to post reply');
+      toast.error(err.message || 'Failed to post reply');
     }
   };
 
@@ -459,7 +464,7 @@ export default function WorkspaceEditorPage() {
       await commentApi.delete(workspaceId, commentId);
       setComments((prev) => prev.filter((c) => c.id !== commentId));
     } catch (err) {
-      alert(err.message || 'Failed to delete comment');
+      toast.error(err.message || 'Failed to delete comment');
     }
   };
 
@@ -508,12 +513,13 @@ export default function WorkspaceEditorPage() {
 
     setCreatingSnapshot(true);
     try {
-      await revisionApi.create(workspaceId, { message: snapshotMessage.trim() });
+      const res = await revisionApi.create(workspaceId, { message: snapshotMessage.trim() });
       setSnapshotModalOpen(false);
       setSnapshotMessage('');
-      alert('Snapshot revision created successfully!');
+      const version = res?.revision?.version;
+      toast.success(version ? `Snapshot saved as v${version}.` : 'Snapshot saved.');
     } catch (err) {
-      alert(err.message || 'Failed to create revision snapshot.');
+      toast.error(err.message || 'Failed to create revision snapshot.');
     } finally {
       setCreatingSnapshot(false);
     }
@@ -527,7 +533,8 @@ export default function WorkspaceEditorPage() {
         collaborators={collaborators}
         onRun={handleRunCode}
         isExecuting={isExecuting}
-        isSynced={true}
+        isSynced={!activeFile || activeFile.type !== 'file' || syncStatus === 'synced'}
+        syncLabel={syncStatus === 'offline' ? 'Offline' : syncStatus === 'error' ? 'Sync failed' : 'Loading file...'}
       />
 
       {/* Main Workspace Body */}
@@ -632,6 +639,16 @@ export default function WorkspaceEditorPage() {
           {/* Monaco Editor Container */}
           <div className="flex-1 relative overflow-hidden bg-bg-editor">
             {activeFile && ydoc && docFileId === activeFile.id ? (
+              <>
+              {syncStatus !== 'synced' && (
+                <div className="absolute inset-0 z-10 flex items-center justify-center bg-bg-editor/80 text-xs text-text-muted pointer-events-none">
+                  {syncStatus === 'offline'
+                    ? 'Connection lost. Reconnecting...'
+                    : syncStatus === 'error'
+                      ? 'Could not load this file. Try reopening it.'
+                      : 'Loading file...'}
+                </div>
+              )}
               <CollaborativeMonacoEditor
                 activeFile={activeFile}
                 ydoc={ydoc}
@@ -649,6 +666,7 @@ export default function WorkspaceEditorPage() {
                   }
                 }}
               />
+              </>
             ) : (
               <div className="h-full flex items-center justify-center text-text-muted text-sm">
                 Select or create a file from the explorer to begin editing.

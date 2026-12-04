@@ -9,7 +9,8 @@ export default function Navbar({
   collaborators = [],
   onRun = null,
   isExecuting = false,
-  isSynced = true
+  isSynced = true,
+  syncLabel = 'Syncing...'
 }) {
   const { user, logout } = useAuth();
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -46,7 +47,7 @@ export default function Navbar({
               </span>
             ) : (
               <span className="flex items-center space-x-1 text-xs text-warning bg-warning/10 px-2 py-0.5 rounded-full border border-warning/20">
-                <span>Saving...</span>
+                <span>{syncLabel}</span>
               </span>
             )}
           </div>

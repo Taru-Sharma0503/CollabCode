@@ -36,6 +36,7 @@ export class SocketIOYjsProvider {
     this.onDocUpdate = this.handleDocUpdate.bind(this);
     this.onServerSync = this.handleServerSync.bind(this);
     this.onReconnect = this.handleReconnect.bind(this);
+    this.onDisconnect = this.handleDisconnect.bind(this);
 
     this.init();
   }
@@ -48,6 +49,9 @@ export class SocketIOYjsProvider {
     // If already synced, fire immediately
     if (event === 'synced' && this.synced) {
       callback(true);
+    }
+    if (event === 'status') {
+      callback(this.synced ? 'synced' : 'connecting');
     }
   }
 
@@ -81,6 +85,7 @@ export class SocketIOYjsProvider {
     // 2. Listen for remote sync events
     this.socket.on(SOCKET_EVENTS.DOCUMENT_SYNC, this.onServerSync);
     this.socket.on('connect', this.onReconnect);
+    this.socket.on('disconnect', this.onDisconnect);
 
     // 3. Join the document room
     this.joinDocument();
@@ -117,8 +122,10 @@ export class SocketIOYjsProvider {
           this.hasSyncedOnce = true;
           this.connected = true;
           this.emit('synced', true);
+          this.emit('status', 'synced');
         } else {
           console.warn('[YjsProvider] Failed to join document:', response?.error);
+          this.emit('status', 'error');
           this.emit('error', response?.error || 'Failed to join document');
         }
       }
@@ -154,7 +161,13 @@ export class SocketIOYjsProvider {
 
   handleReconnect() {
     this.synced = false;
+    this.emit('status', 'connecting');
     this.joinDocument();
+  }
+
+  handleDisconnect() {
+    this.synced = false;
+    this.emit('status', 'offline');
   }
 
   destroy() {
@@ -166,6 +179,7 @@ export class SocketIOYjsProvider {
     }
     this.socket.off(SOCKET_EVENTS.DOCUMENT_SYNC, this.onServerSync);
     this.socket.off('connect', this.onReconnect);
+    this.socket.off('disconnect', this.onDisconnect);
     this.listeners.clear();
 
     if (this.socket && this.socket.connected) {

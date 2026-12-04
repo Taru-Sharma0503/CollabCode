@@ -82,13 +82,25 @@ class RevisionsService {
       content: f.content || ''
     }));
 
-    // Atomic increment so concurrent snapshots never receive the same version number
+    // Workspaces created before revisionCount existed: continue from their highest revision.
+    const workspaceDoc = await Workspace.findById(workspaceId).select('revisionCount');
+    if (workspaceDoc.revisionCount === undefined || workspaceDoc.revisionCount === null) {
+      const latest = await Revision.findOne({ workspaceId }).sort({ version: -1 }).select('version');
+      await Workspace.updateOne(
+        { _id: workspaceId, revisionCount: { $exists: false } },
+        { $set: { revisionCount: latest?.version || 0 } }
+      );
+    }
+
+    // Atomic increment so concurrent snapshots never receive the same revision number.
+    // Revision numbers are separate from workspace.version, so the first snapshot is v1
+    // and restores don't leave gaps.
     const updatedWorkspace = await Workspace.findByIdAndUpdate(
       workspaceId,
-      { $inc: { version: 1 } },
+      { $inc: { revisionCount: 1 } },
       { new: true }
     );
-    const nextVersion = updatedWorkspace.version;
+    const nextVersion = updatedWorkspace.revisionCount;
 
     const revision = await Revision.create({
       workspaceId,
@@ -274,7 +286,7 @@ class RevisionsService {
       await documentManager.discardDocs(workspaceId, staleFileIds);
     }
 
-    // 5. Increment workspace version atomically (createRevision already bumped it once)
+    // 5. Bump the workspace's concurrency version: its files were just replaced
     const updatedWorkspace = await Workspace.findByIdAndUpdate(
       workspaceId,
       { $inc: { version: 1 } },

@@ -9,7 +9,7 @@
 - **Real-Time Synchronization**: Yjs CRDT document engine, `y-monaco`, Socket.IO bidirectional websocket transport.
 - **Backend**: Node.js, Express, Socket.IO, JWT access tokens with secure HttpOnly refresh token rotation cookies, bcrypt password hashing, Mongoose ODM.
 - **Database**: MongoDB (MongoDB Atlas ready with automatic in-memory zero-config fallback for seamless local testing).
-- **Execution Engine**: Sandboxed code runner with resource limits (5000ms execution timeout, memory capping), interactive stdin, and live stdout/stderr streaming over Socket.IO.
+- **Execution Engine**: Every run executes in a throwaway Docker container (no network, read-only filesystem, non-root user, memory/CPU/process limits, 5s timeout, 64 KB output cap), behind a bounded job queue, with interactive stdin and batched live stdout/stderr streaming over Socket.IO.
 
 ---
 
@@ -71,13 +71,23 @@ For the frontend, `client/.env` may set `VITE_API_BASE_URL` (e.g. `http://localh
 
 > Note: `shared/contracts` uses ES modules that the CommonJS server loads with `require()`, which needs Node.js 20.19+ / 22.12+.
 
-### 3. Run the Backend Server
+### 3. Set Up the Code Execution Sandbox
+Run Code executes user programs inside Docker containers, so the server needs Docker (Docker Desktop on Windows/macOS) running, plus the language images pulled once:
+```bash
+docker pull node:22-alpine
+docker pull python:3.12-alpine
+```
+Each execution runs with `--network none`, a read-only root filesystem, a non-root user, all capabilities dropped, and memory, CPU and process-count limits. The code is mounted read-only and nothing else from the host is visible. If Docker isn't available, Run Code fails with a clear message rather than running code on the host.
+
+`EXECUTION_SANDBOX=unsafe-local` runs code directly on the host instead. It's meant only for local development and the test suite, and the server refuses it when `NODE_ENV=production`. Limits are configurable with `EXECUTION_TIMEOUT_MS`, `EXECUTION_MEMORY_MB`, `EXECUTION_CPUS`, `EXECUTION_MAX_OUTPUT_BYTES` and `EXECUTION_CONCURRENCY` (see `server/.env.example`).
+
+### 4. Run the Backend Server
 ```bash
 npm run server:dev
 ```
 Server runs at `http://localhost:5000` with REST API mounted at `http://localhost:5000/api/v1` and Socket.IO on the same port.
 
-### 4. Run the Frontend Development Server
+### 5. Run the Frontend Development Server
 In a new terminal:
 ```bash
 npm run client:dev
@@ -88,7 +98,7 @@ Frontend runs at `http://localhost:5173`.
 
 ## 🧪 Verification & Test Suites
 
-Run the complete automated integration test suite covering all phases (31 tests across 5 test suites):
+Run the complete automated integration test suite covering all phases:
 ```bash
 npm test
 ```
@@ -100,3 +110,4 @@ npm test
 - **Phase 4 (Collaboration Features)**: Versioned snapshot creation, file diff comparison, safe rollback restore with optimistic concurrency version check, threaded comments, and socket chat.
 - **Phase 5 (Reliability & Scale)**: Rate limiter middleware, expired session cleanup cron, snapshot flush job.
 - **Phase 6 (Code Execution)**: Async execution submission (202 Accepted), real-time stdout/stderr socket streaming, language allowlisting, process cancellation.
+- **Sandbox & Security**: Container lockdown flags, output cap and batched streaming, no leakage of server environment variables, unsandboxed mode refused in production, login brute-force lockout (5 failed attempts per email per IP in 15 minutes).
