@@ -360,4 +360,61 @@ describe('Regression tests for fixed bugs', () => {
     assert.strictEqual(acc.status, 404);
     assert.strictEqual(await Membership.findOne({ workspaceId, userId: outsider.id }), null);
   });
+
+  test('A member can leave a workspace on their own, and the owner cannot', async () => {
+    // Bring the outsider in as a member
+    const inv = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/invitations`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: 'outsider.fix@example.com', role: 'member' });
+    assert.strictEqual(inv.status, 201);
+    const acc = await request(app)
+      .post(`/api/v1/invitations/${inv.body.data.invitation.id}/accept`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    assert.strictEqual(acc.status, 200);
+
+    const ownerSocket = await connectSocket(port, owner.token);
+    const leaverSocket = await connectSocket(port, outsider.token);
+    sockets.push(ownerSocket, leaverSocket);
+    assert.strictEqual((await emitAck(ownerSocket, SOCKET_EVENTS.WORKSPACE_JOIN, { workspaceId })).ok, true);
+    assert.strictEqual((await emitAck(leaverSocket, SOCKET_EVENTS.WORKSPACE_JOIN, { workspaceId })).ok, true);
+
+    const ownerHeard = new Promise((resolve) => ownerSocket.once(SOCKET_EVENTS.MEMBER_LEFT, resolve));
+    const leaverHeard = new Promise((resolve) => leaverSocket.once(SOCKET_EVENTS.MEMBER_LEFT, resolve));
+
+    const leave = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/leave`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    assert.strictEqual(leave.status, 204);
+
+    for (const event of await Promise.all([ownerHeard, leaverHeard])) {
+      assert.strictEqual(event.workspaceId, workspaceId);
+      assert.strictEqual(event.userId, outsider.id);
+      assert.strictEqual(event.reason, 'left');
+    }
+
+    assert.strictEqual(await Membership.findOne({ workspaceId, userId: outsider.id }), null);
+
+    // The leaver's live socket no longer gets the workspace's broadcasts
+    const room = app.get('io').sockets.adapter.rooms.get(`workspace:${workspaceId}`);
+    assert.ok(!room || !room.has(leaverSocket.id));
+
+    const afterLeave = await request(app)
+      .get(`/api/v1/workspaces/${workspaceId}`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    assert.strictEqual(afterLeave.status, 403);
+
+    // Leaving twice is rejected because they're no longer a member
+    const again = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/leave`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    assert.strictEqual(again.status, 403);
+
+    // The owner can't leave their own workspace
+    const ownerLeave = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/leave`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    assert.strictEqual(ownerLeave.status, 400);
+    assert.ok(await Membership.findOne({ workspaceId, userId: owner.id }));
+  });
 });

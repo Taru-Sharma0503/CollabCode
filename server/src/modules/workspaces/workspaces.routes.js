@@ -23,6 +23,7 @@ router.delete('/:workspaceId', authorizeWorkspace(ROLES.OWNER), workspacesContro
 // Membership & Invitations
 router.get('/:workspaceId/members', authorizeWorkspace(ROLES.MEMBER), workspacesController.getMembers);
 router.post('/:workspaceId/invitations', authorizeWorkspace(ROLES.ADMIN), workspacesController.createInvitation);
+router.post('/:workspaceId/leave', authorizeWorkspace(ROLES.MEMBER), workspacesController.leaveWorkspace);
 router.patch('/:workspaceId/members/:userId', authorizeWorkspace(ROLES.ADMIN), workspacesController.updateMemberRole);
 router.delete('/:workspaceId/members/:userId', authorizeWorkspace(ROLES.ADMIN), workspacesController.removeMember);
 

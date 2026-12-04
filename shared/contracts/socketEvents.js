@@ -28,6 +28,7 @@ export const SOCKET_EVENTS = {
   EXECUTION_STATUS: 'execution:status',
   INVITATION_RECEIVED: 'invitation:received',
   INVITATION_RESPONDED: 'invitation:responded',
+  MEMBER_LEFT: 'member:left',
   SERVER_ERROR: 'server:error'
 };
 

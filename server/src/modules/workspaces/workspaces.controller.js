@@ -1,12 +1,43 @@
 const workspacesService = require('./workspaces.service');
 const { createSuccessResponse } = require('../../../../shared/contracts/apiSchemas');
 const { SOCKET_EVENTS, ROOMS } = require('../../../../shared/contracts/socketEvents');
+const awarenessManager = require('../../collaboration/awarenessManager');
 
 function emitToUser(req, userId, event, payload) {
   const io = req.app.get('io');
   if (io && userId) {
     io.to(ROOMS.user(userId)).emit(event, payload);
   }
+}
+
+/**
+ * After someone stops being a member, pull their live sockets out of the workspace and
+ * document rooms (so they stop receiving its updates) and tell everyone about it.
+ */
+async function detachUserFromWorkspace(req, workspaceId, userId, reason) {
+  const io = req.app.get('io');
+  if (!io) return;
+
+  const workspaceRoom = ROOMS.workspace(workspaceId);
+  const documentPrefix = `document:${workspaceId}:`;
+
+  try {
+    const sockets = await io.in(ROOMS.user(userId)).fetchSockets();
+    for (const s of sockets) {
+      for (const room of s.rooms) {
+        if (room === workspaceRoom || room.startsWith(documentPrefix)) s.leave(room);
+      }
+      const offline = awarenessManager.removeSocket(workspaceId, userId, s.id);
+      if (offline) io.to(workspaceRoom).emit(SOCKET_EVENTS.PRESENCE_UPDATED, offline);
+    }
+  } catch (err) {
+    console.error('[Workspaces] Failed to detach sockets from workspace:', err);
+  }
+
+  const payload = { workspaceId, userId, reason };
+  io.to(workspaceRoom).emit(SOCKET_EVENTS.MEMBER_LEFT, payload);
+  // The user's own other tabs need to know too, and they are no longer in the workspace room.
+  io.to(ROOMS.user(userId)).emit(SOCKET_EVENTS.MEMBER_LEFT, payload);
 }
 
 class WorkspacesController {
@@ -163,6 +194,17 @@ class WorkspacesController {
         req.user.id,
         req.membership?.role
       );
+      await detachUserFromWorkspace(req, req.params.workspaceId, req.params.userId, 'removed');
+      res.status(204).send();
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async leaveWorkspace(req, res, next) {
+    try {
+      await workspacesService.leaveWorkspace(req.params.workspaceId, req.user.id);
+      await detachUserFromWorkspace(req, req.params.workspaceId, req.user.id, 'left');
       res.status(204).send();
     } catch (err) {
       next(err);

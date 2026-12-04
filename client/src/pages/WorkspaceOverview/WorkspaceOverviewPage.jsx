@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { Play, Settings, History, Users, Mail, UserPlus, Clock, ArrowRight, Shield } from 'lucide-react';
+import { Play, Settings, History, Users, Mail, UserPlus, Clock, ArrowRight, Shield, LogOut } from 'lucide-react';
 import { workspaceApi } from '../../services/workspaceApi';
 import { getSocket } from '../../collaboration/socket';
 import { SOCKET_EVENTS } from '../../../../shared/contracts/socketEvents';
@@ -24,6 +24,9 @@ export default function WorkspaceOverviewPage() {
   const [inviteRole, setInviteRole] = useState('member');
   const [inviting, setInviting] = useState(false);
   const [inviteResult, setInviteResult] = useState(null);
+  const [leaveModalOpen, setLeaveModalOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [leaveError, setLeaveError] = useState(null);
 
   const fetchDetails = async () => {
     try {
@@ -62,9 +65,31 @@ export default function WorkspaceOverviewPage() {
       }
     };
 
+    // Someone else left or was removed: drop them from the list.
+    const handleMemberLeft = (payload) => {
+      if (payload?.workspaceId !== workspaceId) return;
+      setMembers((prev) => prev.filter((m) => String(m.userId) !== String(payload.userId)));
+    };
+
     socket.on(SOCKET_EVENTS.INVITATION_RESPONDED, handleResponded);
-    return () => socket.off(SOCKET_EVENTS.INVITATION_RESPONDED, handleResponded);
+    socket.on(SOCKET_EVENTS.MEMBER_LEFT, handleMemberLeft);
+    return () => {
+      socket.off(SOCKET_EVENTS.INVITATION_RESPONDED, handleResponded);
+      socket.off(SOCKET_EVENTS.MEMBER_LEFT, handleMemberLeft);
+    };
   }, [workspaceId]);
+
+  const handleLeave = async () => {
+    setLeaving(true);
+    setLeaveError(null);
+    try {
+      await workspaceApi.leave(workspaceId);
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setLeaveError(err.message || 'Failed to leave the workspace.');
+      setLeaving(false);
+    }
+  };
 
   const handleInvite = async (e) => {
     e.preventDefault();
@@ -132,6 +157,11 @@ export default function WorkspaceOverviewPage() {
           </div>
 
           <div className="flex items-center space-x-3">
+            {workspace.role !== 'owner' && (
+              <Button variant="secondary" icon={LogOut} onClick={() => setLeaveModalOpen(true)}>
+                Leave
+              </Button>
+            )}
             {isOwnerOrAdmin && (
               <Link to={`/workspaces/${workspaceId}/settings`}>
                 <Button variant="secondary" icon={Settings}>
@@ -219,6 +249,35 @@ export default function WorkspaceOverviewPage() {
           </div>
         </div>
       </div>
+
+      {/* Leave Workspace Modal */}
+      <Modal
+        isOpen={leaveModalOpen}
+        onClose={() => {
+          if (leaving) return;
+          setLeaveModalOpen(false);
+          setLeaveError(null);
+        }}
+        title="Leave workspace?"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-text-main">
+            You&apos;ll lose access to <span className="font-semibold">{workspace.name}</span> and its files right away.
+          </p>
+          <p className="text-xs text-text-muted">To come back, an owner or admin will need to invite you again.</p>
+          {leaveError && (
+            <div className="p-2.5 bg-error/15 border border-error/30 rounded-surface text-xs text-error">{leaveError}</div>
+          )}
+          <div className="flex justify-end space-x-2 pt-1">
+            <Button variant="secondary" onClick={() => setLeaveModalOpen(false)} disabled={leaving}>
+              Cancel
+            </Button>
+            <Button variant="danger" icon={LogOut} onClick={handleLeave} loading={leaving}>
+              Leave workspace
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Invite Member Modal */}
       <Modal

@@ -528,6 +528,29 @@ console.log('Hello, CollabCode!');
 
     return true;
   }
+
+  /** Lets a member or admin leave a workspace on their own. The owner cannot leave. */
+  async leaveWorkspace(workspaceId, userId) {
+    const workspace = await Workspace.findById(workspaceId);
+    if (!workspace) {
+      throw new AppError('Workspace not found.', 404, ERROR_CODES.NOT_FOUND);
+    }
+
+    if (workspace.ownerId.toString() === userId.toString()) {
+      throw new AppError(
+        'The owner cannot leave their own workspace. Delete the workspace instead.',
+        400,
+        ERROR_CODES.VALIDATION_ERROR
+      );
+    }
+
+    const result = await Membership.deleteOne({ workspaceId, userId });
+    if (result.deletedCount === 0) {
+      throw new AppError('You are not a member of this workspace.', 404, ERROR_CODES.NOT_FOUND);
+    }
+
+    return true;
+  }
 }
 
 module.exports = new WorkspacesService();

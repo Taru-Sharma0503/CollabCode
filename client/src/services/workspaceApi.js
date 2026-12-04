@@ -55,6 +55,10 @@ export const workspaceApi = {
     return res.data;
   },
 
+  async leave(workspaceId) {
+    await apiClient.post(`/workspaces/${workspaceId}/leave`);
+  },
+
   async removeMember(workspaceId, userId) {
     await apiClient.delete(`/workspaces/${workspaceId}/members/${userId}`);
   },
