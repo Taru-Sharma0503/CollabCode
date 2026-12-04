@@ -9,7 +9,37 @@ class AppError extends Error {
   }
 }
 
-function errorHandler(err, req, res, next) {
+// Translate well-known library errors (Mongoose, body-parser) into client errors
+// instead of leaking them as 500 Internal Server Errors.
+function normalizeError(err) {
+  if (err instanceof AppError) return err;
+
+  if (err && err.name === 'CastError') {
+    return new AppError(`Invalid value for "${err.path}".`, 400, ERROR_CODES.VALIDATION_ERROR);
+  }
+
+  if (err && err.name === 'ValidationError' && err.errors) {
+    const details = Object.values(err.errors).map((e) => ({ field: e.path, message: e.message }));
+    return new AppError('Validation failed.', 422, ERROR_CODES.VALIDATION_ERROR, details);
+  }
+
+  if (err && err.code === 11000) {
+    return new AppError('A record with the same unique value already exists.', 409, ERROR_CODES.CONFLICT);
+  }
+
+  if (err && err.type === 'entity.parse.failed') {
+    return new AppError('Malformed JSON request body.', 400, ERROR_CODES.VALIDATION_ERROR);
+  }
+
+  if (err && err.type === 'entity.too.large') {
+    return new AppError('Request body is too large.', 413, ERROR_CODES.VALIDATION_ERROR);
+  }
+
+  return err;
+}
+
+function errorHandler(rawErr, req, res, next) {
+  const err = normalizeError(rawErr);
   const statusCode = err.statusCode || (res.statusCode !== 200 ? res.statusCode : 500);
   const code = err.code || (statusCode === 404 ? ERROR_CODES.NOT_FOUND :
                statusCode === 401 ? ERROR_CODES.UNAUTHENTICATED :

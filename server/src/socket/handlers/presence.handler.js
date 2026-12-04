@@ -1,5 +1,6 @@
 const awarenessManager = require('../../collaboration/awarenessManager');
 const { SOCKET_EVENTS, ROOMS } = require('../../../../shared/contracts/socketEvents');
+const { PRESENCE_STATUS } = require('../../../../shared/contracts/constants');
 
 function registerPresenceHandlers(io, socket) {
   socket.on(SOCKET_EVENTS.PRESENCE_UPDATE, (data) => {
@@ -7,10 +8,23 @@ function registerPresenceHandlers(io, socket) {
       const { workspaceId, activeFileId, status, cursor } = data || {};
       if (!workspaceId) return;
 
+      // Presence can only be published into workspaces this socket has joined
+      // (workspace:join verifies membership).
+      if (!socket.rooms.has(ROOMS.workspace(workspaceId))) return;
+
+      const safeStatus = Object.values(PRESENCE_STATUS).includes(status) ? status : PRESENCE_STATUS.ACTIVE;
+      const safeCursor = cursor && typeof cursor === 'object'
+        ? {
+            lineNumber: Number(cursor.lineNumber) || 1,
+            column: Number(cursor.column) || 1,
+            isTyping: Boolean(cursor.isTyping)
+          }
+        : cursor === null ? null : undefined;
+
       const updated = awarenessManager.setPresence(workspaceId, socket.user, {
-        status,
+        status: safeStatus,
         activeFileId,
-        cursor,
+        cursor: safeCursor,
         socketId: socket.id
       });
 

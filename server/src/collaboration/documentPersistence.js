@@ -8,7 +8,7 @@ class DocumentPersistence {
    */
   async loadDocumentState(workspaceId, fileId, ydoc) {
     const latestSnapshot = await DocumentSnapshot.findOne({ workspaceId, fileId })
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1, _id: -1 });
 
     if (latestSnapshot && latestSnapshot.state) {
       try {
@@ -44,24 +44,43 @@ class DocumentPersistence {
       const size = Buffer.byteLength(textContent, 'utf8');
 
       // Update current file content and size
-      await File.updateOne(
+      const result = await File.updateOne(
         { _id: fileId, workspaceId },
         { content: textContent, size, updatedAt: new Date() }
       );
 
-      // Create or update snapshot
-      await DocumentSnapshot.create({
+      // File was deleted in the meantime: do not leave an orphaned snapshot behind
+      if (!result.matchedCount) {
+        return true;
+      }
+
+      // Store the latest snapshot and prune older ones so the collection does not
+      // grow by one full document copy on every debounced save.
+      const snapshot = await DocumentSnapshot.create({
         workspaceId,
         fileId,
         state: base64State,
         version: 1
       });
+      await DocumentSnapshot.deleteMany({ workspaceId, fileId, _id: { $ne: snapshot._id } });
 
       return true;
     } catch (err) {
       console.error(`[DocumentPersistence] Failed to persist file ${fileId}:`, err);
       return false;
     }
+  }
+
+  /**
+   * Remove stored Yjs snapshots so that the next load bootstraps from File.content.
+   */
+  async deleteSnapshots(workspaceId, fileIds = null) {
+    const query = { workspaceId };
+    if (Array.isArray(fileIds)) {
+      if (fileIds.length === 0) return;
+      query.fileId = { $in: fileIds };
+    }
+    await DocumentSnapshot.deleteMany(query);
   }
 }
 

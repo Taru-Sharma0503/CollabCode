@@ -6,7 +6,7 @@ class AwarenessManager {
     this.workspacePresence = new Map();
   }
 
-  setPresence(workspaceId, user, { status = PRESENCE_STATUS.ACTIVE, activeFileId = null, cursor = null, socketId }) {
+  setPresence(workspaceId, user, { status = PRESENCE_STATUS.ACTIVE, activeFileId, cursor, socketId }) {
     if (!this.workspacePresence.has(workspaceId)) {
       this.workspacePresence.set(workspaceId, new Map());
     }
@@ -18,14 +18,16 @@ class AwarenessManager {
       userEntry = {
         userId: user.id,
         name: user.name,
+        avatarUrl: user.avatarUrl || null,
         status,
-        activeFileId,
-        cursor,
+        activeFileId: activeFileId ?? null,
+        cursor: cursor ?? null,
         sockets: new Set([socketId])
       };
       presenceMap.set(user.id, userEntry);
     } else {
       userEntry.status = status;
+      if (user.avatarUrl) userEntry.avatarUrl = user.avatarUrl;
       userEntry.activeFileId = activeFileId !== undefined ? activeFileId : userEntry.activeFileId;
       if (cursor !== undefined) userEntry.cursor = cursor;
       userEntry.sockets.add(socketId);
@@ -79,6 +81,7 @@ class AwarenessManager {
     return {
       userId: entry.userId,
       name: entry.name,
+      avatarUrl: entry.avatarUrl || null,
       status: entry.status,
       activeFileId: entry.activeFileId,
       cursor: entry.cursor || null

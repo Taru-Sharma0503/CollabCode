@@ -179,7 +179,11 @@ describe('Phase 4 — Collaboration Features (Revisions, Comments, Chat) Integra
     assert.strictEqual(createRes.body.data.comment.status, 'open');
     commentId = createRes.body.data.comment.id;
 
-    // 2. Add reply
+    // 2. Add reply and verify socket event
+    const replyPromise = new Promise((resolve) => {
+      socket.once(SOCKET_EVENTS.COMMENT_REPLIED, resolve);
+    });
+
     const replyRes = await request(app)
       .post(`/api/v1/workspaces/${workspaceId}/comments/${commentId}/replies`)
       .set('Authorization', `Bearer ${userToken}`)
@@ -187,6 +191,10 @@ describe('Phase 4 — Collaboration Features (Revisions, Comments, Chat) Integra
 
     assert.strictEqual(replyRes.status, 201);
     assert.strictEqual(replyRes.body.data.reply.body, 'Good catch, will do!');
+
+    const socketReply = await replyPromise;
+    assert.strictEqual(socketReply.commentId, commentId);
+    assert.strictEqual(socketReply.reply.body, 'Good catch, will do!');
 
     // 3. Resolve comment
     const resolveRes = await request(app)

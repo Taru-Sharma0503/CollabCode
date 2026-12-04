@@ -19,7 +19,22 @@ class UsersService {
     }
 
     if (avatarUrl !== undefined) {
-      user.avatarUrl = avatarUrl;
+      if (avatarUrl === null || avatarUrl === '') {
+        user.avatarUrl = null;
+      } else {
+        // Only allow plain http(s) URLs: the avatar is embedded in JWTs and rendered
+        // in other users' browsers, so reject javascript:/data: URIs and huge values.
+        let parsed = null;
+        try {
+          parsed = typeof avatarUrl === 'string' && avatarUrl.length <= 2048 ? new URL(avatarUrl) : null;
+        } catch (err) {
+          parsed = null;
+        }
+        if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) {
+          throw new AppError('Avatar URL must be a valid http(s) URL (max 2048 characters).', 422, ERROR_CODES.VALIDATION_ERROR);
+        }
+        user.avatarUrl = parsed.toString();
+      }
     }
 
     await user.save();

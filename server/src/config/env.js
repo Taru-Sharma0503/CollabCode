@@ -10,6 +10,8 @@ const envCandidates = [
   path.resolve(__dirname, '../../../.env')
 ];
 
+const initialNodeEnv = process.env.NODE_ENV;
+
 let envLoaded = false;
 for (const envPath of envCandidates) {
   if (fs.existsSync(envPath)) {
@@ -21,6 +23,11 @@ for (const envPath of envCandidates) {
 
 if (!envLoaded) {
   dotenv.config({ override: true });
+}
+
+// Preserve test environment so tests never connect to persistent database
+if (initialNodeEnv === 'test') {
+  process.env.NODE_ENV = 'test';
 }
 
 const env = {

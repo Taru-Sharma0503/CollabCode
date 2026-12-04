@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
+  // Expose VITE_* variables plus the legacy API_BASE_URL used in .env files
+  envPrefix: ['VITE_', 'API_BASE_URL'],
   server: {
     port: 5173,
     proxy: {

@@ -1,16 +1,22 @@
 const Comment = require('../../models/Comment');
 const File = require('../../models/File');
-const { COMMENT_STATUS, ERROR_CODES } = require('../../../../shared/contracts/constants');
+const { COMMENT_STATUS, ERROR_CODES, ROLES } = require('../../../../shared/contracts/constants');
 const { AppError } = require('../../middleware/errorHandler');
 
 class CommentsService {
   async listComments(workspaceId, { fileId, status, page = 1, limit = 50 }) {
     const query = { workspaceId };
     if (fileId) query.fileId = fileId;
-    if (status) query.status = status;
+    if (status) {
+      if (!Object.values(COMMENT_STATUS).includes(status)) {
+        throw new AppError(`Status must be one of: ${Object.values(COMMENT_STATUS).join(', ')}`, 422, ERROR_CODES.VALIDATION_ERROR);
+      }
+      query.status = status;
+    }
 
-    const skip = (Math.max(1, parseInt(page, 10)) - 1) * Math.max(1, parseInt(limit, 10));
-    const take = Math.min(100, Math.max(1, parseInt(limit, 10)));
+    const take = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const skip = (pageNum - 1) * take;
 
     const total = await Comment.countDocuments(query);
     const comments = await Comment.find(query)
@@ -34,7 +40,7 @@ class CommentsService {
     return {
       items,
       pagination: {
-        page: parseInt(page, 10) || 1,
+        page: pageNum,
         limit: take,
         total,
         totalPages: Math.ceil(total / take)
@@ -43,7 +49,7 @@ class CommentsService {
   }
 
   async createComment(workspaceId, user, { fileId, body, anchor }) {
-    if (!fileId || !body || !anchor) {
+    if (!fileId || !body || !anchor || typeof body !== 'string' || body.trim().length === 0) {
       throw new AppError('fileId, body, and anchor are required.', 422, ERROR_CODES.VALIDATION_ERROR);
     }
 
@@ -52,8 +58,14 @@ class CommentsService {
       throw new AppError('File not found in this workspace.', 404, ERROR_CODES.NOT_FOUND);
     }
 
-    if (typeof anchor.start !== 'number' || typeof anchor.end !== 'number') {
-      throw new AppError('Anchor must have numeric start and end offsets.', 422, ERROR_CODES.VALIDATION_ERROR);
+    if (
+      typeof anchor !== 'object' ||
+      !Number.isInteger(anchor.start) ||
+      !Number.isInteger(anchor.end) ||
+      anchor.start < 0 ||
+      anchor.end < anchor.start
+    ) {
+      throw new AppError('Anchor must have integer start and end offsets with 0 <= start <= end.', 422, ERROR_CODES.VALIDATION_ERROR);
     }
 
     const comment = await Comment.create({
@@ -127,7 +139,10 @@ class CommentsService {
       throw new AppError('Only the author can edit this comment.', 403, ERROR_CODES.UNAUTHORIZED);
     }
 
-    if (body) {
+    if (body !== undefined) {
+      if (typeof body !== 'string' || body.trim().length === 0) {
+        throw new AppError('Comment body cannot be empty.', 422, ERROR_CODES.VALIDATION_ERROR);
+      }
       comment.body = body.trim();
       await comment.save();
     }
@@ -152,10 +167,16 @@ class CommentsService {
     };
   }
 
-  async deleteComment(workspaceId, commentId, user) {
+  async deleteComment(workspaceId, commentId, user, requesterRole = ROLES.MEMBER) {
     const comment = await Comment.findOne({ _id: commentId, workspaceId });
     if (!comment) {
       throw new AppError('Comment not found.', 404, ERROR_CODES.NOT_FOUND);
+    }
+
+    const isAuthor = comment.author.id === user.id;
+    const isManager = requesterRole === ROLES.OWNER || requesterRole === ROLES.ADMIN;
+    if (!isAuthor && !isManager) {
+      throw new AppError('Only the author or a workspace admin can delete this comment.', 403, ERROR_CODES.UNAUTHORIZED);
     }
 
     await Comment.deleteOne({ _id: commentId });

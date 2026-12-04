@@ -18,9 +18,12 @@ export const SOCKET_EVENTS = {
   FILE_CREATED: 'file:created',
   FILE_RENAMED: 'file:renamed',
   FILE_DELETED: 'file:deleted',
+  WORKSPACE_RESTORED: 'workspace:restored',
   CHAT_MESSAGE: 'chat:message',
   COMMENT_CREATED: 'comment:created',
+  COMMENT_REPLIED: 'comment:replied',
   COMMENT_RESOLVED: 'comment:resolved',
+  COMMENT_DELETED: 'comment:deleted',
   EXECUTION_OUTPUT: 'execution:output',
   EXECUTION_STATUS: 'execution:status',
   SERVER_ERROR: 'server:error'

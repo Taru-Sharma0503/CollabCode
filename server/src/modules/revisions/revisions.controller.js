@@ -1,5 +1,7 @@
 const revisionsService = require('./revisions.service');
 const { createSuccessResponse } = require('../../../../shared/contracts/apiSchemas');
+const { AppError } = require('../../middleware/errorHandler');
+const { ERROR_CODES } = require('../../../../shared/contracts/constants');
 
 class RevisionsController {
   async list(req, res, next) {
@@ -15,6 +17,9 @@ class RevisionsController {
   async compare(req, res, next) {
     try {
       const { from, to } = req.query;
+      if (!from || !to) {
+        throw new AppError('Both "from" and "to" revision ids are required.', 422, ERROR_CODES.VALIDATION_ERROR);
+      }
       const result = await revisionsService.compareRevisions(req.params.workspaceId, {
         fromId: from,
         toId: to
@@ -46,12 +51,15 @@ class RevisionsController {
 
   async restore(req, res, next) {
     try {
-      const { expectedVersion } = req.body;
+      const { expectedVersion } = req.body || {};
+      const parsedVersion = parseInt(expectedVersion, 10);
       const result = await revisionsService.restoreRevision(
         req.params.workspaceId,
         req.params.revisionId,
         req.user,
-        { expectedVersion: parseInt(expectedVersion, 10) }
+        // Only enforce the optimistic-concurrency check when the client sent a version
+        { expectedVersion: Number.isNaN(parsedVersion) ? undefined : parsedVersion },
+        req.app.get('io')
       );
       res.status(200).json(createSuccessResponse(result));
     } catch (err) {

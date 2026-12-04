@@ -67,6 +67,10 @@ JWT_ACCESS_TTL=15m
 REFRESH_TOKEN_TTL_DAYS=7
 ```
 
+For the frontend, `client/.env` may set `VITE_API_BASE_URL` (e.g. `http://localhost:5000`) when the API is served from a different origin. Leave it empty in development to use the Vite proxy. The legacy `API_BASE_URL` name is still accepted.
+
+> Note: `shared/contracts` uses ES modules that the CommonJS server loads with `require()`, which needs Node.js 20.19+ / 22.12+.
+
 ### 3. Run the Backend Server
 ```bash
 npm run server:dev

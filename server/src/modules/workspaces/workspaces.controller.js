@@ -62,7 +62,12 @@ class WorkspacesController {
   async createInvitation(req, res, next) {
     try {
       const { email, role } = req.body;
-      const invitation = await workspacesService.inviteMember(req.params.workspaceId, req.user.id, { email, role });
+      const invitation = await workspacesService.inviteMember(
+        req.params.workspaceId,
+        req.user.id,
+        { email, role },
+        req.membership?.role
+      );
       res.status(201).json(createSuccessResponse({ invitation }));
     } catch (err) {
       next(err);
@@ -82,7 +87,13 @@ class WorkspacesController {
   async updateMemberRole(req, res, next) {
     try {
       const { role } = req.body;
-      const member = await workspacesService.updateMemberRole(req.params.workspaceId, req.params.userId, role, req.user.id);
+      const member = await workspacesService.updateMemberRole(
+        req.params.workspaceId,
+        req.params.userId,
+        role,
+        req.user.id,
+        req.membership?.role
+      );
       res.status(200).json(createSuccessResponse({ member }));
     } catch (err) {
       next(err);
@@ -91,7 +102,12 @@ class WorkspacesController {
 
   async removeMember(req, res, next) {
     try {
-      await workspacesService.removeMember(req.params.workspaceId, req.params.userId, req.user.id);
+      await workspacesService.removeMember(
+        req.params.workspaceId,
+        req.params.userId,
+        req.user.id,
+        req.membership?.role
+      );
       res.status(204).send();
     } catch (err) {
       next(err);

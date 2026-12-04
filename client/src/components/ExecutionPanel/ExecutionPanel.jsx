@@ -6,11 +6,12 @@ export default function ExecutionPanel({
   execution = null,
   outputChunks = [],
   isExecuting = false,
+  stdinValue = '',
+  onStdinChange,
   onCancel,
   onClear
 }) {
   const [activeTab, setActiveTab] = useState('output'); // 'output', 'stdin'
-  const [stdinValue, setStdinValue] = useState('');
 
   const getStatusBadge = () => {
     if (!execution) return null;
@@ -130,7 +131,7 @@ export default function ExecutionPanel({
             </p>
             <textarea
               value={stdinValue}
-              onChange={(e) => setStdinValue(e.target.value)}
+              onChange={(e) => onStdinChange?.(e.target.value)}
               placeholder="e.g. 42&#10;Alice"
               className="flex-1 bg-bg-main border border-border rounded-surface p-2 text-text-main focus:outline-none focus:border-accent resize-none"
             />
