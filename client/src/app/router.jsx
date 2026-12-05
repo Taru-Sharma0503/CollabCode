@@ -76,6 +76,12 @@ export const router = createBrowserRouter([
     element: <ForgotPasswordPage />
   },
   {
+    // The reset link carries its token in the URL fragment (#token), which browsers never
+    // send to servers or put in Referer headers. The :token form is kept for older links.
+    path: '/reset-password',
+    element: <ResetPasswordPage />
+  },
+  {
     path: '/reset-password/:token',
     element: <ResetPasswordPage />
   },

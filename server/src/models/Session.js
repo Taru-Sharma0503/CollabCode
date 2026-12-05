@@ -11,7 +11,19 @@ const sessionSchema = new mongoose.Schema(
     },
     refreshTokenHash: {
       type: String,
-      required: true
+      required: true,
+      index: true
+    },
+    // The token this session held before its last rotation. Seeing it again later means
+    // a copy of the refresh token was used by someone else: treated as theft.
+    previousRefreshTokenHash: {
+      type: String,
+      default: null,
+      index: true
+    },
+    rotatedAt: {
+      type: Date,
+      default: null
     },
     deviceInfo: {
       type: String,

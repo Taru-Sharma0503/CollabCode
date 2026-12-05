@@ -6,8 +6,11 @@ const registerDocumentHandlers = require('./handlers/document.handler');
 const { releaseDocumentIfUnused } = require('./handlers/document.handler');
 const registerChatHandlers = require('./handlers/chat.handler');
 const awarenessManager = require('../collaboration/awarenessManager');
+const { setSocketServer } = require('./sessionSockets');
 
 function initSocketIO(io) {
+  setSocketServer(io);
+
   // Authentication middleware for Socket.IO
   io.use((socket, next) => {
     const token = socket.handshake.auth?.token ||
@@ -24,15 +27,24 @@ function initSocketIO(io) {
 
     socket.user = {
       id: payload.id,
-      email: payload.email,
       name: payload.name,
       avatarUrl: payload.avatarUrl || null
     };
+    // Kept in socket.data so it is visible through fetchSockets() when a session is signed out.
+    socket.data.sid = payload.sid || null;
+    socket.data.tokenExpiresAt = payload.exp ? payload.exp * 1000 : null;
 
     next();
   });
 
   io.on('connection', (socket) => {
+    // The token was only checked at the handshake: close the connection when it expires.
+    // The client then refreshes its token and reconnects.
+    if (socket.data.tokenExpiresAt) {
+      const expiryTimer = setTimeout(() => socket.disconnect(true), Math.max(0, socket.data.tokenExpiresAt - Date.now()));
+      socket.on('disconnect', () => clearTimeout(expiryTimer));
+    }
+
     // Join personal user room for direct notifications
     socket.join(ROOMS.user(socket.user.id));
 

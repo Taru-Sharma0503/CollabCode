@@ -38,4 +38,68 @@ const authIpLimiter = rateLimit({
   handler: rejectWith('Too many requests from this address. Please try again later.')
 });
 
-module.exports = { loginLimiter, authIpLimiter };
+const ONE_HOUR = 60 * 60 * 1000;
+
+function emailKey(req) {
+  return typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+}
+
+/**
+ * Per-account lockout: 10 failed logins for one email in 15 minutes, from any number of
+ * addresses. Stops password spraying spread across many IPs, which the per-IP limit misses.
+ */
+const loginAccountLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => `account:${emailKey(req)}`,
+  handler: rejectWith('This account is temporarily locked after too many failed sign-in attempts. Try again in 15 minutes.')
+});
+
+/**
+ * Sign-up has to say when an email is already registered, so it is capped tightly per
+ * address (10 attempts an hour) to keep that from being used to test lists of emails.
+ */
+const registerLimiter = rateLimit({
+  windowMs: ONE_HOUR,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: rejectWith('Too many sign-up attempts from this address. Please try again later.')
+});
+
+/** At most 5 reset emails per address per hour, so nobody can flood someone's inbox. */
+const forgotPasswordEmailLimiter = rateLimit({
+  windowMs: ONE_HOUR,
+  limit: 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => `forgot:${emailKey(req)}`,
+  handler: rejectWith('Too many reset requests for this email. Please try again later.')
+});
+
+/**
+ * Changing the password checks the current one: 5 wrong guesses per user per 15 minutes,
+ * so a stolen access token can't be used to brute-force the real password. Mount after
+ * `authenticate`.
+ */
+const passwordChangeLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  limit: 5,
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => `password-change:${req.user?.id || ipKeyGenerator(req.ip)}`,
+  handler: rejectWith('Too many incorrect password attempts. Please wait 15 minutes and try again.')
+});
+
+module.exports = {
+  loginLimiter,
+  loginAccountLimiter,
+  authIpLimiter,
+  registerLimiter,
+  forgotPasswordEmailLimiter,
+  passwordChangeLimiter
+};

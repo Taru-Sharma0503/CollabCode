@@ -3,6 +3,8 @@ const User = require('../../models/User');
 const Session = require('../../models/Session');
 const { AppError } = require('../../middleware/errorHandler');
 const { ERROR_CODES } = require('../../../../shared/contracts/constants');
+const { BCRYPT_COST, assertPasswordFitsBcrypt } = require('../../utils/password');
+const { disconnectUserSockets } = require('../../socket/sessionSockets');
 
 class UsersService {
   async updateProfile(userId, { name, avatarUrl }) {
@@ -41,8 +43,12 @@ class UsersService {
     return user.toSafeObject();
   }
 
-  async updatePassword(userId, { currentPassword, newPassword, confirmPassword }) {
-    if (!currentPassword || !newPassword) {
+  /**
+   * Changes the password and signs out every other session, so anyone holding a stolen
+   * refresh token or socket loses access. The session making the change stays signed in.
+   */
+  async updatePassword(userId, { currentPassword, newPassword, confirmPassword }, currentSessionId = null) {
+    if (!currentPassword || !newPassword || typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
       throw new AppError('Current password and new password are required.', 422, ERROR_CODES.VALIDATION_ERROR);
     }
     if (newPassword.length < 8) {
@@ -53,6 +59,7 @@ class UsersService {
         { field: 'confirmPassword', message: 'Passwords must match.' }
       ]);
     }
+    assertPasswordFitsBcrypt(newPassword, 'newPassword');
 
     const user = await User.findById(userId);
     if (!user) {
@@ -64,8 +71,13 @@ class UsersService {
       throw new AppError('Current password is incorrect.', 400, ERROR_CODES.VALIDATION_ERROR);
     }
 
-    user.passwordHash = await bcrypt.hash(newPassword, 10);
+    user.passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST);
     await user.save();
+
+    const otherSessions = { userId: user._id, isRevoked: false };
+    if (currentSessionId) otherSessions._id = { $ne: currentSessionId };
+    await Session.updateMany(otherSessions, { isRevoked: true });
+    await disconnectUserSockets(user._id, currentSessionId ? { except: currentSessionId } : {});
 
     return {
       message: 'Password updated successfully.'
@@ -96,6 +108,7 @@ class UsersService {
 
     session.isRevoked = true;
     await session.save();
+    await disconnectUserSockets(userId, { only: session.id });
     return true;
   }
 }

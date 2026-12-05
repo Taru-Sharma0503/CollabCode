@@ -17,7 +17,7 @@ function authenticate(req, res, next) {
 
   req.user = {
     id: payload.id,
-    email: payload.email,
+    sessionId: payload.sid || null,
     name: payload.name
   };
 

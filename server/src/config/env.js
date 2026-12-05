@@ -62,8 +62,11 @@ const env = {
   JWT_ACCESS_SECRET: resolveJwtAccessSecret(),
   JWT_ACCESS_TTL: process.env.JWT_ACCESS_TTL || '15m',
   REFRESH_TOKEN_TTL_DAYS: parseInt(process.env.REFRESH_TOKEN_TTL_DAYS, 10) || 7,
-  COOKIE_SECURE: process.env.COOKIE_SECURE === 'true',
-  COOKIE_SAME_SITE: process.env.COOKIE_SAME_SITE || 'lax',
+  // Secure cookies by default in production; set COOKIE_SECURE explicitly to override.
+  COOKIE_SECURE: process.env.COOKIE_SECURE
+    ? process.env.COOKIE_SECURE === 'true'
+    : (process.env.NODE_ENV || 'development') === 'production',
+  COOKIE_SAME_SITE: (process.env.COOKIE_SAME_SITE || 'lax').toLowerCase(),
   PASSWORD_RESET_BASE_URL: process.env.PASSWORD_RESET_BASE_URL || 'http://localhost:5173/reset-password',
   // Number of proxy hops in front of the server (e.g. 1 on Render/Railway). Empty = none.
   TRUST_PROXY: /^\d+$/.test(process.env.TRUST_PROXY || '') ? parseInt(process.env.TRUST_PROXY, 10) : process.env.TRUST_PROXY || '',
@@ -82,5 +85,19 @@ const env = {
   EXECUTION_MAX_OUTPUT_BYTES: parseInt(process.env.EXECUTION_MAX_OUTPUT_BYTES, 10) || 64 * 1024,
   EXECUTION_CONCURRENCY: parseInt(process.env.EXECUTION_CONCURRENCY, 10) || 2
 };
+
+// Browsers drop SameSite=None cookies that aren't Secure, which silently breaks sign-in.
+if (env.COOKIE_SAME_SITE === 'none' && !env.COOKIE_SECURE) {
+  throw new Error('COOKIE_SAME_SITE=none requires COOKIE_SECURE=true (browsers reject insecure SameSite=None cookies).');
+}
+
+if (env.NODE_ENV === 'production') {
+  if (process.env.COOKIE_SECURE === 'false') {
+    console.warn('[config] COOKIE_SECURE=false in production: the refresh cookie will be sent over plain HTTP.');
+  }
+  if (env.TRUST_PROXY === '') {
+    console.warn('[config] TRUST_PROXY is not set in production: behind a proxy every client shares one IP for rate limiting.');
+  }
+}
 
 module.exports = env;

@@ -1,5 +1,5 @@
 import { io } from 'socket.io-client';
-import { getAccessToken, API_BASE_URL } from '../services/apiClient';
+import { getAccessToken, refreshAccessToken, API_BASE_URL } from '../services/apiClient';
 
 let socket = null;
 
@@ -27,12 +27,38 @@ export function getSocket() {
 
     socket.on('connect_error', (err) => {
       console.warn('[Socket] Connection error:', err.message);
+      // The handshake was refused because the access token expired: refresh it and retry.
+      if (/authentication token/i.test(err.message)) reconnectWithFreshToken(socket);
+    });
+
+    // The server closes sockets when the access token expires or the session is signed out.
+    // Socket.IO doesn't retry those on its own, so refresh once and reconnect; if the refresh
+    // fails, the session really is over and the socket stays closed.
+    socket.on('disconnect', (reason) => {
+      if (reason === 'io server disconnect') reconnectWithFreshToken(socket);
     });
   } else if (!socket.connected && !socket.active) {
     socket.connect();
   }
 
   return socket;
+}
+
+let reconnecting = false;
+
+function reconnectWithFreshToken(target) {
+  if (reconnecting) return;
+  reconnecting = true;
+  refreshAccessToken()
+    .then(() => {
+      if (socket === target && !target.connected) target.connect();
+    })
+    .catch(() => {
+      console.warn('[Socket] Session ended; staying disconnected.');
+    })
+    .finally(() => {
+      reconnecting = false;
+    });
 }
 
 export function disconnectSocket() {

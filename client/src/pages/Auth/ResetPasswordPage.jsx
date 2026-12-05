@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { authApi } from '../../services/authApi';
 import Input from '../../components/common/Input';
@@ -6,8 +6,17 @@ import Button from '../../components/common/Button';
 import AuthShell, { TextLink } from './AuthShell';
 
 export default function ResetPasswordPage() {
-  const { token } = useParams();
+  const params = useParams();
   const navigate = useNavigate();
+  // Read the token once, from the fragment (#token) or an older /reset-password/:token link.
+  const [token] = useState(() => decodeURIComponent(window.location.hash.slice(1)) || params.token || '');
+
+  // Drop the token from the address bar and history so it isn't left behind or shared.
+  useEffect(() => {
+    if (window.location.hash || params.token) {
+      window.history.replaceState(window.history.state, '', '/reset-password');
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -17,6 +26,10 @@ export default function ResetPasswordPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!token) {
+      setError('This reset link is missing its token. Request a new link.');
+      return;
+    }
     if (password !== confirmPassword) {
       setError('Passwords do not match.');
       return;
