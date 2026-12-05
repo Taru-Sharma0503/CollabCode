@@ -139,6 +139,11 @@ function runJavaScript(code, stdin) {
       return;
     }
     out('stderr', formatError(err) + '\n');
+    if (err instanceof ReferenceError && /^(document|window|alert|localStorage|sessionStorage|navigator|location) is not defined/.test(err.message)) {
+      out('stderr', '\n[This code uses the web page (DOM), which a standalone script doesn\'t have. ' +
+        'Load it from an HTML file with <script src="..."><\/script>, then press Run on that HTML file ' +
+        '(or on this script) to see a live preview.]\n');
+    }
     complete(1);
   }
 

@@ -63,6 +63,9 @@ class FilesService {
   }
 
   async getFile(workspaceId, fileId) {
+    // Include live collaborative edits that haven't been persisted yet (the web preview reads
+    // the page's other files through this).
+    if (isObjectIdString(fileId)) await documentManager.flushDoc(workspaceId, fileId);
     const file = await File.findOne({ _id: fileId, workspaceId });
     if (!file) {
       throw new AppError('File not found.', 404, ERROR_CODES.NOT_FOUND);

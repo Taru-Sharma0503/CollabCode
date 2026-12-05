@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Square, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { RotateCw, Square, Trash2 } from 'lucide-react';
+import { PREVIEW_MESSAGE_SOURCE } from '../../services/webPreview';
 
 export default function ExecutionPanel({
   execution = null,
@@ -8,13 +9,39 @@ export default function ExecutionPanel({
   stdinValue = '',
   onStdinChange,
   onCancel,
-  onClear
+  onClear,
+  // Web page preview (HTML/CSS/JS workspaces): { document, title, key } or null
+  preview = null,
+  onPreviewOutput
 }) {
-  const [activeTab, setActiveTab] = useState('output'); // 'output', 'stdin'
+  const [activeTab, setActiveTab] = useState('output'); // 'output', 'stdin', 'preview'
+  const [reloadCount, setReloadCount] = useState(0);
+  const previewFrameRef = useRef(null);
+
+  // A new preview (Run on a web page) brings its tab to the front.
+  useEffect(() => {
+    if (preview) setActiveTab('preview');
+    else setActiveTab((tab) => (tab === 'preview' ? 'output' : tab));
+  }, [preview?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Console output from the previewed page (see the bridge in services/webPreview.js).
+  useEffect(() => {
+    if (!preview) return undefined;
+    const onMessage = (event) => {
+      const frame = previewFrameRef.current;
+      if (!frame || event.source !== frame.contentWindow) return;
+      const msg = event.data;
+      if (msg?.source !== PREVIEW_MESSAGE_SOURCE || typeof msg.text !== 'string') return;
+      onPreviewOutput?.(msg.stream === 'stderr' ? 'stderr' : 'stdout', msg.text);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [preview, onPreviewOutput]);
 
   const getStatus = () => {
     if (!execution) return null;
     const map = {
+      preview: { dot: 'bg-success', text: 'text-text-muted', label: 'live preview' },
       preparing: { dot: 'bg-accent animate-caret', text: 'text-text-muted', label: 'loading python…' },
       running: { dot: 'bg-accent animate-caret', text: 'text-text-muted', label: 'running' },
       completed: { dot: 'bg-success', text: 'text-success', label: `exit ${execution.exitCode ?? 0}` },
@@ -38,7 +65,7 @@ export default function ExecutionPanel({
     }`;
 
   return (
-    <div className="h-56 shrink-0 border-t border-border bg-bg-editor flex flex-col font-mono text-xs">
+    <div className={`${activeTab === 'preview' ? 'h-[45vh] min-h-56' : 'h-56'} shrink-0 border-t border-border bg-bg-editor flex flex-col font-mono text-xs`}>
       <div className="flex items-center justify-between pl-3 pr-2 border-b border-border bg-bg-main text-2xs select-none">
         <div className="flex items-center gap-4" role="tablist" aria-label="Console">
           <button role="tab" aria-selected={activeTab === 'output'} onClick={() => setActiveTab('output')} className={tabCls(activeTab === 'output')}>
@@ -47,6 +74,11 @@ export default function ExecutionPanel({
           <button role="tab" aria-selected={activeTab === 'stdin'} onClick={() => setActiveTab('stdin')} className={tabCls(activeTab === 'stdin')}>
             STDIN{stdinValue ? <span className="ml-1 text-accent-fg">●</span> : null}
           </button>
+          {preview && (
+            <button role="tab" aria-selected={activeTab === 'preview'} onClick={() => setActiveTab('preview')} className={tabCls(activeTab === 'preview')}>
+              PREVIEW
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-3 text-text-faint">
@@ -54,6 +86,17 @@ export default function ExecutionPanel({
 
           {execution?.duration !== undefined && execution.duration !== null && (
             <span className="tabular-nums">{execution.duration}ms</span>
+          )}
+
+          {preview && activeTab === 'preview' && (
+            <button
+              onClick={() => setReloadCount((n) => n + 1)}
+              title="Reload preview"
+              aria-label="Reload preview"
+              className="p-1 rounded-[3px] text-text-faint hover:text-text-main hover:bg-bg-raised transition-colors"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
           )}
 
           {isExecuting && (
@@ -77,8 +120,21 @@ export default function ExecutionPanel({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 py-3 text-text-main whitespace-pre-wrap leading-relaxed">
-        {activeTab === 'output' ? (
+      {/* Opaque-origin sandbox: the page can run scripts and show dialogs, but can't reach this
+          app's cookies, storage or tokens. Kept mounted while hidden so the page keeps its state. */}
+      {preview && (
+        <iframe
+          key={preview.key + '-' + reloadCount}
+          ref={previewFrameRef}
+          title={preview.title || 'Preview'}
+          sandbox="allow-scripts allow-modals allow-forms"
+          srcDoc={preview.document}
+          className={`flex-1 w-full bg-white border-0 ${activeTab === 'preview' ? '' : 'hidden'}`}
+        />
+      )}
+
+      <div className={`flex-1 overflow-y-auto px-4 py-3 text-text-main whitespace-pre-wrap leading-relaxed ${activeTab === 'preview' ? 'hidden' : ''}`}>
+        {activeTab === 'output' || activeTab === 'preview' ? (
           outputChunks.length === 0 ? (
             <span className="text-text-faint select-none">
               <span className="text-text-muted">$</span> press Run to execute the active file in the sandbox

@@ -78,6 +78,8 @@ For the frontend, `client/.env` may set `VITE_API_BASE_URL` (e.g. `http://localh
 - JavaScript runs as browser JavaScript with a small Node-like shim: `console`, `process.stdout.write`, `process.exit`, `require('fs').readFileSync(0)` for stdin, `prompt()`/`input()` for one line of stdin, and top-level `await`. Other Node modules (`http`, `path`, ...) aren't available.
 - Python runs on [Pyodide](https://pyodide.org) (CPython compiled to WebAssembly). The first run in a tab downloads the runtime (~10 MB, a few seconds); later runs start instantly. `input()` reads from the STDIN tab. Packages that Pyodide ships, such as numpy, are downloaded on first import.
 
+**Web pages (HTML/CSS/JS).** Pressing Run on an `.html` file, or on a `.css`/`.js` file that an HTML file links to, shows a live preview in the console's PREVIEW tab instead of running the file as a program. The page's local stylesheets and scripts are inlined from the workspace (including unsaved live edits), it renders in an opaque-origin `<iframe sandbox>`, and its `console` output and errors appear in OUTPUT. This works in both execution modes.
+
 **Server mode (`VITE_EXECUTION_MODE=server`).** Run sends the file to the backend, which executes it inside Docker containers. The server needs Docker (Docker Desktop on Windows/macOS) running, plus the language images pulled once. Hosts without Docker, such as Render web services, can't use this mode.
 ```bash
 docker pull node:22-alpine

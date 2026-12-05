@@ -18,6 +18,7 @@ import { fileApi } from '../../services/fileApi';
 import { commentApi } from '../../services/commentApi';
 import { executionApi } from '../../services/executionApi';
 import { runInBrowser, cancelBrowserRun, preloadBrowserRunner } from '../../services/browserRunner';
+import { isHtmlFile, buildPathIndex, referencedPaths, buildPreviewDocument } from '../../services/webPreview';
 import { revisionApi } from '../../services/revisionApi';
 import { getSocket } from '../../collaboration/socket';
 import { SocketIOYjsProvider } from '../../collaboration/provider';
@@ -478,6 +479,61 @@ export default function WorkspaceEditorPage() {
 
   // Execution runner
   const browserRunIdRef = useRef(null);
+  const [preview, setPreview] = useState(null); // { document, title, key } for HTML/CSS/JS pages
+  const previewCounterRef = useRef(0);
+
+  // Current text of a file: the live editor document for the open file, the server copy otherwise.
+  const getFileContent = useCallback(
+    async (file) => {
+      const id = file.id || file._id;
+      if (ydoc && docFileId === id && activeFile?.id === id) return ydoc.getText('monaco').toString();
+      const res = await fileApi.getById(workspaceId, id);
+      return res.file?.content ?? res.content ?? '';
+    },
+    [ydoc, docFileId, activeFile?.id, workspaceId]
+  );
+
+  /**
+   * The HTML page that Run should preview for the active file, or null to run the file as a
+   * program: the file itself if it's HTML; for CSS/JS, the HTML file that links it.
+   */
+  const findPreviewPage = async (file) => {
+    if (isHtmlFile(file)) return file;
+    const lang = (file.language || '').toLowerCase();
+    if (lang !== 'css' && lang !== 'javascript') return null;
+
+    const htmlFiles = files.filter(isHtmlFile);
+    if (htmlFiles.length === 0) return null;
+    const { pathOf } = buildPathIndex(files);
+    const targetPath = pathOf(file);
+    for (const html of htmlFiles) {
+      const content = await getFileContent(html);
+      if (referencedPaths(pathOf(html), content).includes(targetPath)) return html;
+    }
+    // A stylesheet only makes sense inside a page: fall back to index.html.
+    if (lang === 'css') return htmlFiles.find((f) => /^index\.html?$/i.test(f.name)) || htmlFiles[0];
+    return null;
+  };
+
+  const showPreview = async (htmlFile) => {
+    setOutputChunks([]);
+    setBottomOpen(true);
+    try {
+      const { document: doc, warnings } = await buildPreviewDocument({ htmlFile, files, getContent: getFileContent });
+      setOutputChunks(warnings.map((w) => ({ stream: 'stderr', text: `${w}
+` })));
+      previewCounterRef.current += 1;
+      setPreview({ document: doc, title: htmlFile.name, key: previewCounterRef.current });
+      setExecution({ status: 'preview', language: 'html' });
+    } catch (err) {
+      setOutputChunks([{ stream: 'stderr', text: `Could not build the preview: ${err.message}
+` }]);
+    }
+  };
+
+  const handlePreviewOutput = useCallback((stream, text) => {
+    setOutputChunks((prev) => [...prev, { stream, text }]);
+  }, []);
 
   useEffect(() => {
     if (EXECUTION_MODE === 'browser') preloadBrowserRunner();
@@ -529,6 +585,22 @@ export default function WorkspaceEditorPage() {
 
   const handleRunCode = async () => {
     if (!activeFile) return;
+
+    // HTML/CSS/JS pages: render a live preview instead of running a file as a program.
+    if (activeFile.type === 'file') {
+      try {
+        const page = await findPreviewPage(activeFile);
+        if (page) {
+          await showPreview(page);
+          return;
+        }
+      } catch (err) {
+        toast.error(err.message || 'Could not load the page files.');
+        return;
+      }
+    }
+    setPreview(null);
+
     if (EXECUTION_MODE === 'browser') {
       await runCodeInBrowser();
       return;
@@ -763,6 +835,8 @@ export default function WorkspaceEditorPage() {
               onStdinChange={setStdinValue}
               onCancel={handleCancelExecution}
               onClear={() => setOutputChunks([])}
+              preview={preview}
+              onPreviewOutput={handlePreviewOutput}
             />
           )}
         </div>
