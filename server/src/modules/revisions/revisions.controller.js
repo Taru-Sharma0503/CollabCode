@@ -2,6 +2,7 @@ const revisionsService = require('./revisions.service');
 const { createSuccessResponse } = require('../../../../shared/contracts/apiSchemas');
 const { AppError } = require('../../middleware/errorHandler');
 const { ERROR_CODES } = require('../../../../shared/contracts/constants');
+const { isObjectIdString } = require('../../utils/ids');
 
 class RevisionsController {
   async list(req, res, next) {
@@ -17,8 +18,8 @@ class RevisionsController {
   async compare(req, res, next) {
     try {
       const { from, to } = req.query;
-      if (!from || !to) {
-        throw new AppError('Both "from" and "to" revision ids are required.', 422, ERROR_CODES.VALIDATION_ERROR);
+      if (!isObjectIdString(from) || !isObjectIdString(to)) {
+        throw new AppError('Both "from" and "to" must be revision ids.', 422, ERROR_CODES.VALIDATION_ERROR);
       }
       const result = await revisionsService.compareRevisions(req.params.workspaceId, {
         fromId: from,

@@ -2,11 +2,16 @@ const File = require('../../models/File');
 const { FILE_TYPES, ERROR_CODES } = require('../../../../shared/contracts/constants');
 const { AppError } = require('../../middleware/errorHandler');
 const documentManager = require('../../collaboration/documentManager');
+const { isObjectIdString } = require('../../utils/ids');
 
 class FilesService {
   normalizeParentId(parentId) {
     if (!parentId || parentId === 'null' || parentId === 'undefined') {
       return null;
+    }
+    // Anything else must be a real id: an object like { $ne: null } would match any folder.
+    if (!isObjectIdString(parentId)) {
+      throw new AppError('parentId must be a folder id or null.', 422, ERROR_CODES.VALIDATION_ERROR);
     }
     return parentId;
   }

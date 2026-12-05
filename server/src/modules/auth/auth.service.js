@@ -160,7 +160,8 @@ class AuthService {
   }
 
   async forgotPassword(email) {
-    const normalizedEmail = (email || '').toLowerCase().trim();
+    // Same response whatever was sent; a non-string just matches no account.
+    const normalizedEmail = typeof email === 'string' ? email.toLowerCase().trim() : '';
     const user = await User.findOne({ email: normalizedEmail });
 
     if (user) {

@@ -7,7 +7,9 @@ const Message = require('../../models/Message');
 const { createSuccessResponse } = require('../../../../shared/contracts/apiSchemas');
 const authenticate = require('../../middleware/authenticate');
 const { authorizeWorkspace } = require('../../middleware/authorize');
-const { ROLES } = require('../../../../shared/contracts/constants');
+const { ROLES, ERROR_CODES } = require('../../../../shared/contracts/constants');
+const { AppError } = require('../../middleware/errorHandler');
+const { isObjectIdString } = require('../../utils/ids');
 
 const router = express.Router();
 
@@ -34,8 +36,12 @@ router.get('/:workspaceId/messages', authorizeWorkspace(ROLES.MEMBER), async (re
     const { before, limit = 50 } = req.query;
 
     const query = { workspaceId };
-    if (before) {
-      const beforeMsg = await Message.findById(before);
+    if (before !== undefined) {
+      if (!isObjectIdString(before)) {
+        throw new AppError('"before" must be a message id.', 422, ERROR_CODES.VALIDATION_ERROR);
+      }
+      // Scoped to this workspace: the cursor must be one of its own messages.
+      const beforeMsg = await Message.findOne({ _id: before, workspaceId });
       if (beforeMsg) {
         query.createdAt = { $lt: beforeMsg.createdAt };
       }

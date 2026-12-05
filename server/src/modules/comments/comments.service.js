@@ -2,11 +2,17 @@ const Comment = require('../../models/Comment');
 const File = require('../../models/File');
 const { COMMENT_STATUS, ERROR_CODES, ROLES } = require('../../../../shared/contracts/constants');
 const { AppError } = require('../../middleware/errorHandler');
+const { isObjectIdString } = require('../../utils/ids');
 
 class CommentsService {
   async listComments(workspaceId, { fileId, status, page = 1, limit = 50 }) {
     const query = { workspaceId };
-    if (fileId) query.fileId = fileId;
+    if (fileId !== undefined && fileId !== '') {
+      if (!isObjectIdString(fileId)) {
+        throw new AppError('fileId must be a file id.', 422, ERROR_CODES.VALIDATION_ERROR);
+      }
+      query.fileId = fileId;
+    }
     if (status) {
       if (!Object.values(COMMENT_STATUS).includes(status)) {
         throw new AppError(`Status must be one of: ${Object.values(COMMENT_STATUS).join(', ')}`, 422, ERROR_CODES.VALIDATION_ERROR);

@@ -6,6 +6,7 @@ const { SOCKET_EVENTS, ROOMS } = require('../../../../shared/contracts/socketEve
 const { AppError } = require('../../middleware/errorHandler');
 const documentManager = require('../../collaboration/documentManager');
 const sandbox = require('./sandbox');
+const { isObjectIdString } = require('../../utils/ids');
 
 const OUTPUT_FLUSH_INTERVAL_MS = 50; // batch output chunks instead of one socket event per write
 const FINAL_STATUSES = [
@@ -49,8 +50,11 @@ class ExecutionsService {
   }
 
   async submitExecution(workspaceId, { fileId, language, stdin = '' }, io = null) {
-    if (!fileId || !language || typeof language !== 'string') {
-      throw new AppError('fileId and language are required.', 422, ERROR_CODES.VALIDATION_ERROR);
+    if (!isObjectIdString(fileId)) {
+      throw new AppError('fileId must be a file id.', 422, ERROR_CODES.VALIDATION_ERROR);
+    }
+    if (!language || typeof language !== 'string') {
+      throw new AppError('language is required.', 422, ERROR_CODES.VALIDATION_ERROR);
     }
     if (stdin !== undefined && stdin !== null && typeof stdin !== 'string') {
       throw new AppError('stdin must be a string.', 422, ERROR_CODES.VALIDATION_ERROR);
