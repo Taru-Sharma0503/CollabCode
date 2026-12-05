@@ -17,6 +17,7 @@ import { workspaceApi } from '../../services/workspaceApi';
 import { fileApi } from '../../services/fileApi';
 import { commentApi } from '../../services/commentApi';
 import { executionApi } from '../../services/executionApi';
+import { runInBrowser, cancelBrowserRun, preloadBrowserRunner } from '../../services/browserRunner';
 import { revisionApi } from '../../services/revisionApi';
 import { getSocket } from '../../collaboration/socket';
 import { SocketIOYjsProvider } from '../../collaboration/provider';
@@ -37,6 +38,9 @@ import Button from '../../components/common/Button';
 import { useToast } from '../../context/ToastContext';
 
 const FINAL_EXECUTION_STATUSES = ['completed', 'failed', 'cancelled', 'timed_out'];
+// "browser" (default): code runs in a sandboxed iframe in the user's own browser, so the backend
+// needs no Docker (works on Render). "server": the backend's Docker sandbox runs it.
+const EXECUTION_MODE = import.meta.env.VITE_EXECUTION_MODE === 'server' ? 'server' : 'browser';
 
 const getId = (item) => item?.id || item?._id;
 
@@ -473,8 +477,62 @@ export default function WorkspaceEditorPage() {
   };
 
   // Execution runner
+  const browserRunIdRef = useRef(null);
+
+  useEffect(() => {
+    if (EXECUTION_MODE === 'browser') preloadBrowserRunner();
+  }, []);
+
+  const runCodeInBrowser = async () => {
+    if (!ydoc || docFileId !== activeFile.id || syncStatus !== 'synced') {
+      toast.error('The file is still loading. Try again in a moment.');
+      return;
+    }
+
+    // What collaborators currently see in the editor, including unsaved live edits.
+    const code = ydoc.getText('monaco').toString();
+    const language = (activeFile.language || 'javascript').toLowerCase();
+
+    setOutputChunks([]);
+    setExecution({ status: 'running', language });
+    setBottomOpen(true);
+    setIsExecuting(true);
+    browserRunIdRef.current = null;
+
+    try {
+      const { runId, done } = await runInBrowser({
+        language,
+        code,
+        stdin: stdinValue,
+        onOutput: (stream, text) => {
+          if (browserRunIdRef.current !== null && browserRunIdRef.current !== runId) return;
+          setOutputChunks((prev) => [...prev, { stream, text }]);
+        },
+        onStatus: (status) => {
+          if (browserRunIdRef.current !== null && browserRunIdRef.current !== runId) return;
+          setExecution((prev) => ({ ...(prev || {}), status }));
+        }
+      });
+      browserRunIdRef.current = runId;
+      setExecution((prev) => ({ ...(prev || {}), id: runId }));
+
+      const result = await done;
+      if (browserRunIdRef.current !== runId) return; // a newer run replaced this one
+      setExecution((prev) => ({ ...(prev || {}), ...result }));
+      setIsExecuting(false);
+    } catch (err) {
+      setOutputChunks([{ stream: 'stderr', text: err.message || 'Could not run the code.' }]);
+      setExecution(null);
+      setIsExecuting(false);
+    }
+  };
+
   const handleRunCode = async () => {
     if (!activeFile) return;
+    if (EXECUTION_MODE === 'browser') {
+      await runCodeInBrowser();
+      return;
+    }
 
     setOutputChunks([]);
     setExecution(null);
@@ -501,6 +559,10 @@ export default function WorkspaceEditorPage() {
   };
 
   const handleCancelExecution = async () => {
+    if (EXECUTION_MODE === 'browser') {
+      if (browserRunIdRef.current) cancelBrowserRun(browserRunIdRef.current);
+      return;
+    }
     if (!execution?.id) return;
     try {
       await executionApi.cancel(workspaceId, execution.id);

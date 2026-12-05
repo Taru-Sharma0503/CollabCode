@@ -15,6 +15,7 @@ export default function ExecutionPanel({
   const getStatus = () => {
     if (!execution) return null;
     const map = {
+      preparing: { dot: 'bg-accent animate-caret', text: 'text-text-muted', label: 'loading python…' },
       running: { dot: 'bg-accent animate-caret', text: 'text-text-muted', label: 'running' },
       completed: { dot: 'bg-success', text: 'text-success', label: `exit ${execution.exitCode ?? 0}` },
       failed: { dot: 'bg-error', text: 'text-error', label: execution.exitCode != null ? `exit ${execution.exitCode}` : 'failed' },

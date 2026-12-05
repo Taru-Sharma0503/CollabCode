@@ -9,7 +9,7 @@
 - **Real-Time Synchronization**: Yjs CRDT document engine, `y-monaco`, Socket.IO bidirectional websocket transport.
 - **Backend**: Node.js, Express, Socket.IO, JWT access tokens with secure HttpOnly refresh token rotation cookies, bcrypt password hashing, Mongoose ODM.
 - **Database**: MongoDB (MongoDB Atlas ready with automatic in-memory zero-config fallback for seamless local testing).
-- **Execution Engine**: Every run executes in a throwaway Docker container (no network, read-only filesystem, non-root user, memory/CPU/process limits, 5s timeout, 64 KB output cap), behind a bounded job queue, with interactive stdin and batched live stdout/stderr streaming over Socket.IO.
+- **Execution Engine**: By default, Run executes JavaScript and Python in a sandboxed iframe + Web Worker in the browser of the person who pressed it (Python via Pyodide), so the backend needs no Docker and runs on hosts like Render. Optionally, the server mode runs every program in a throwaway Docker container (no network, read-only filesystem, non-root user, memory/CPU/process limits, 5s timeout, 64 KB output cap), behind a bounded job queue, with interactive stdin and batched live stdout/stderr streaming over Socket.IO.
 
 ---
 
@@ -70,8 +70,15 @@ For the frontend, `client/.env` may set `VITE_API_BASE_URL` (e.g. `http://localh
 
 > Note: `shared/contracts` uses ES modules that the CommonJS server loads with `require()`, which needs Node.js 20.19+ / 22.12+.
 
-### 3. Set Up the Code Execution Sandbox
-Run Code executes user programs inside Docker containers, so the server needs Docker (Docker Desktop on Windows/macOS) running, plus the language images pulled once:
+### 3. Code Execution
+**Browser mode (default, `VITE_EXECUTION_MODE=browser`).** Run executes the active file in the browser of the person who pressed it. Nothing to install, nothing runs on the server, and it costs nothing to host.
+
+- The program runs in `client/src/sandbox/runner.html`, loaded into `<iframe sandbox="allow-scripts">` via `srcdoc`. The iframe has an opaque origin: no cookies, no storage, no access to the app's DOM or tokens. Its CSP only lets it fetch from `cdn.jsdelivr.net` (for Pyodide).
+- Inside it, the code runs in a Web Worker that's terminated after 5 seconds, after 64 KB of output, or on Stop.
+- JavaScript runs as browser JavaScript with a small Node-like shim: `console`, `process.stdout.write`, `process.exit`, `require('fs').readFileSync(0)` for stdin, `prompt()`/`input()` for one line of stdin, and top-level `await`. Other Node modules (`http`, `path`, ...) aren't available.
+- Python runs on [Pyodide](https://pyodide.org) (CPython compiled to WebAssembly). The first run in a tab downloads the runtime (~10 MB, a few seconds); later runs start instantly. `input()` reads from the STDIN tab. Packages that Pyodide ships, such as numpy, are downloaded on first import.
+
+**Server mode (`VITE_EXECUTION_MODE=server`).** Run sends the file to the backend, which executes it inside Docker containers. The server needs Docker (Docker Desktop on Windows/macOS) running, plus the language images pulled once. Hosts without Docker, such as Render web services, can't use this mode.
 ```bash
 docker pull node:22-alpine
 docker pull python:3.12-alpine

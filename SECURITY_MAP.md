@@ -50,7 +50,8 @@ The project has three parts. A React single-page app (`client/`) talks to an Exp
 - Models are in `server/src/models/`: `User`, `Session`, `Workspace`, `Membership`, `Invitation`, `File`, `Revision`, `DocumentSnapshot`, `Comment`, `Message`, `Execution`.
 
 ### Code execution runtime
-- **Docker** is used as the sandbox for running user code (`server/src/modules/executions/sandbox.js`). The images are `node:22-alpine` and `python:3.12-alpine` (`server/src/config/env.js:54-55`).
+- **Browser mode (default, `VITE_EXECUTION_MODE`)**: the client runs code itself (`client/src/services/browserRunner.js`) in `client/src/sandbox/runner.html`, loaded via `srcdoc` into `<iframe sandbox="allow-scripts">`. The opaque origin keeps the program away from the app's cookies, storage, DOM and in-memory access token; the page's CSP allows network access only to `cdn.jsdelivr.net` (Pyodide). The program runs in a Web Worker that the runner terminates on timeout (5 s), output over 64 KB, or Stop. The backend executions API isn't called in this mode.
+- **Server mode**: **Docker** is used as the sandbox for running user code (`server/src/modules/executions/sandbox.js`). The images are `node:22-alpine` and `python:3.12-alpine` (`server/src/config/env.js:54-55`).
 - The `unsafe-local` mode runs code directly on the host with `child_process.spawn`. It is refused when `NODE_ENV=production` (`sandbox.js:43-49`), and it is the default when `NODE_ENV=test` (`env.js:52-53`).
 
 ---
@@ -300,7 +301,8 @@ Body parsers accept JSON and urlencoded data with `extended: true`, up to 10 MB 
 | Service | Status | Where |
 |---|---|---|
 | **MongoDB** | Required (or ephemeral in-memory) | `server/src/config/database.js`, `MONGODB_URI` |
-| **Docker Engine** (local daemon via the `docker` CLI) | Required to run code in the default mode | `server/src/modules/executions/sandbox.js:43-73` (`docker version`), `:141` (`docker run`), `:145` (`docker rm -f`). Uses `execFile` and `spawn` with argument arrays, not a shell |
+| **Pyodide** via `cdn.jsdelivr.net` | Loaded by the browser runner for Python (browser mode) | `client/src/sandbox/runner.html` (`PYODIDE_INDEX`) |
+| **Docker Engine** (local daemon via the `docker` CLI) | Required to run code in server mode | `server/src/modules/executions/sandbox.js:43-73` (`docker version`), `:141` (`docker run`), `:145` (`docker rm -f`). Uses `execFile` and `spawn` with argument arrays, not a shell |
 | Docker images `node:22-alpine`, `python:3.12-alpine` | Must be pulled ahead of time (`--pull never`) | `server/src/config/env.js:54-55`, `sandbox.js:84` |
 | Python / Node interpreters on the host | Only in `unsafe-local` mode (dev and tests) | `sandbox.js:124-135` |
 | **Redis** | Configured but **not used** | `REDIS_URL` in `server/src/config/env.js:38`; no consumer anywhere |

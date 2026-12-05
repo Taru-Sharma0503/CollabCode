@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      Code runner for the Run button (driven by client/src/services/browserRunner.js).
+
+      The app loads this page in <iframe sandbox="allow-scripts">, which gives it an opaque origin:
+      no cookies, no storage, no access to the app, its DOM or its tokens. The program runs in a
+      Worker started from here, so an endless loop never freezes anything and can always be
+      stopped. The CSP only lets it fetch from the CDN that serves Pyodide.
+
+      Everything is inline on purpose: the app imports this file as text and loads it via srcdoc,
+      and CSP 'self' wouldn't match inside an opaque origin anyway.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; worker-src blob:; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'"
+    />
+    <title>CollabCode runner</title>
+  </head>
+  <body>
+    <!-- Worker code: not executed here, turned into a blob: Worker by the runner script below. -->
+    <script type="text/plain" id="worker-source">
+/*
+ * Runs one program at a time for the runner script below. Lives in a Worker with an opaque origin (the parent
+ * iframe is sandboxed), so the program can't reach the app, its cookies or its tokens.
+ *
+ *   runner -> worker  { type: 'run', language, code, stdin }
+ *   worker -> runner  { type: 'preparing' } | { type: 'started' }
+ *                     { type: 'output', stream, chunk } | { type: 'done', exitCode }
+ */
+'use strict';
+
+var PYODIDE_VERSION = '0.29.5';
+var PYODIDE_INDEX = 'https://cdn.jsdelivr.net/pyodide/v' + PYODIDE_VERSION + '/full/';
+
+function send(message) {
+  postMessage(message);
+}
+
+function out(stream, chunk) {
+  if (chunk) send({ type: 'output', stream: stream, chunk: String(chunk) });
+}
+
+/* ------------------------------------------------------------------ JavaScript */
+
+function ExitSignal(code) {
+  this.code = code;
+}
+
+function formatValue(value) {
+  if (typeof value === 'string') return value;
+  if (value instanceof Error) return value.stack || value.name + ': ' + value.message;
+  if (typeof value === 'function') return '[Function: ' + (value.name || 'anonymous') + ']';
+  if (typeof value === 'symbol' || typeof value === 'bigint') return value.toString();
+  if (value === undefined) return 'undefined';
+  try {
+    var seen = new WeakSet();
+    return JSON.stringify(
+      value,
+      function (key, v) {
+        if (typeof v === 'bigint') return v.toString() + 'n';
+        if (typeof v === 'object' && v !== null) {
+          if (seen.has(v)) return '[Circular]';
+          seen.add(v);
+        }
+        if (v instanceof Map) return Object.fromEntries(v);
+        if (v instanceof Set) return Array.from(v);
+        return v;
+      },
+      typeof value === 'object' && value !== null ? 2 : undefined
+    );
+  } catch (err) {
+    return String(value);
+  }
+}
+
+function formatArgs(args) {
+  return Array.prototype.map.call(args, formatValue).join(' ') + '\n';
+}
+
+var AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+
+// The Function constructor puts a header before the body, so stack line numbers are shifted.
+// Measure the shift once instead of assuming a browser's layout.
+var LINE_OFFSET = (function () {
+  try {
+    new Function('throw new Error("probe")\n//# sourceURL=probe.js')();
+  } catch (err) {
+    var match = /probe\.js:(\d+)/.exec(String(err.stack));
+    if (match) return Number(match[1]) - 1;
+  }
+  return 0;
+})();
+
+function formatError(err) {
+  if (err && err.stack && /main\.js:\d+/.test(String(err.stack))) {
+    var lines = String(err.stack)
+      .split('\n')
+      // Keep the message and the user's own frames; the runner's frames mean nothing to them.
+      .filter(function (line) { return !/^\s+at /.test(line) && !/^\S*@/.test(line) || /main\.js:\d+/.test(line); })
+      .map(function (line) {
+        return line.replace(/main\.js:(\d+)/g, function (m, n) { return 'main.js:' + Math.max(1, Number(n) - LINE_OFFSET); });
+      });
+    return lines.join('\n');
+  }
+  if (err instanceof Error) return (err.name || 'Error') + ': ' + err.message;
+  return 'Uncaught ' + formatValue(err);
+}
+
+function runJavaScript(code, stdin) {
+  var pendingTimers = new Set();
+  var exitCode = 0;
+  var finished = false;
+  var settled = false;
+
+  function complete(code) {
+    if (finished) return;
+    finished = true;
+    send({ type: 'done', exitCode: code });
+  }
+
+  // Node-style program end: the main code has finished and no timers are left.
+  function maybeComplete() {
+    if (settled && pendingTimers.size === 0) {
+      // Let queued promise callbacks run first.
+      Promise.resolve().then(function () {
+        setTimeoutNative(function () {
+          if (pendingTimers.size === 0) complete(exitCode);
+        }, 0);
+      });
+    }
+  }
+
+  function handleThrown(err) {
+    if (err instanceof ExitSignal) {
+      complete(err.code);
+      return;
+    }
+    out('stderr', formatError(err) + '\n');
+    complete(1);
+  }
+
+  var setTimeoutNative = self.setTimeout.bind(self);
+  var clearTimeoutNative = self.clearTimeout.bind(self);
+  var setIntervalNative = self.setInterval.bind(self);
+  var clearIntervalNative = self.clearInterval.bind(self);
+
+  function wrapCallback(fn, id, once) {
+    return function () {
+      if (once) pendingTimers.delete(id.value);
+      if (finished) return;
+      try {
+        if (typeof fn === 'function') fn.apply(null, Array.prototype.slice.call(arguments));
+      } catch (err) {
+        handleThrown(err);
+        return;
+      }
+      if (once) maybeComplete();
+    };
+  }
+
+  var timers = {
+    setTimeout: function (fn, ms) {
+      var id = { value: null };
+      var extra = Array.prototype.slice.call(arguments, 2);
+      id.value = setTimeoutNative(function () {
+        wrapCallback(fn, id, true).apply(null, extra);
+      }, ms);
+      pendingTimers.add(id.value);
+      return id.value;
+    },
+    clearTimeout: function (handle) {
+      clearTimeoutNative(handle);
+      pendingTimers.delete(handle);
+      maybeComplete();
+    },
+    setInterval: function (fn, ms) {
+      var id = { value: null };
+      var extra = Array.prototype.slice.call(arguments, 2);
+      id.value = setIntervalNative(function () {
+        wrapCallback(fn, id, false).apply(null, extra);
+      }, ms);
+      pendingTimers.add(id.value);
+      return id.value;
+    },
+    clearInterval: function (handle) {
+      clearIntervalNative(handle);
+      pendingTimers.delete(handle);
+      maybeComplete();
+    }
+  };
+
+  var stdinLines = stdin.split(/\r?\n/);
+  if (stdinLines.length && stdinLines[stdinLines.length - 1] === '') stdinLines.pop();
+  var stdinPos = 0;
+
+  var fakeConsole = {
+    log: function () { out('stdout', formatArgs(arguments)); },
+    info: function () { out('stdout', formatArgs(arguments)); },
+    debug: function () { out('stdout', formatArgs(arguments)); },
+    table: function (data) { out('stdout', formatValue(data) + '\n'); },
+    dir: function (value) { out('stdout', formatValue(value) + '\n'); },
+    error: function () { out('stderr', formatArgs(arguments)); },
+    warn: function () { out('stderr', formatArgs(arguments)); },
+    trace: function () { out('stderr', formatArgs(arguments)); },
+    assert: function (condition) {
+      if (!condition) out('stderr', 'Assertion failed' + (arguments.length > 1 ? ': ' + formatArgs(Array.prototype.slice.call(arguments, 1)) : '\n'));
+    },
+    time: function () {},
+    timeEnd: function () {},
+    group: function () {},
+    groupEnd: function () {}
+  };
+
+  // A small part of Node's API, enough for typical exercises that read stdin and print.
+  var fakeProcess = {
+    argv: ['node', 'main.js'],
+    env: {},
+    platform: 'browser',
+    exitCode: undefined,
+    stdout: { write: function (s) { out('stdout', String(s)); return true; } },
+    stderr: { write: function (s) { out('stderr', String(s)); return true; } },
+    exit: function (code) {
+      throw new ExitSignal(code === undefined ? (fakeProcess.exitCode || 0) : Number(code) || 0);
+    },
+    nextTick: function (fn) {
+      var args = Array.prototype.slice.call(arguments, 1);
+      Promise.resolve().then(function () { fn.apply(null, args); });
+    }
+  };
+
+  var fakeFs = {
+    readFileSync: function (target) {
+      if (target === 0 || target === '/dev/stdin') return stdin;
+      throw new Error("ENOENT: no such file or directory, open '" + target + "' (files aren't available when code runs in the browser)");
+    }
+  };
+
+  function fakeRequire(name) {
+    var id = String(name).replace(/^node:/, '');
+    if (id === 'fs') return fakeFs;
+    if (id === 'process') return fakeProcess;
+    throw new Error("Cannot find module '" + name + "'. Code runs in the browser: only 'fs' (to read stdin) is available.");
+  }
+
+  function prompt(message) {
+    if (message) out('stdout', String(message));
+    return stdinPos < stdinLines.length ? stdinLines[stdinPos++] : null;
+  }
+
+  self.onunhandledrejection = function (event) {
+    event.preventDefault();
+    handleThrown(event.reason);
+  };
+
+  send({ type: 'started' });
+
+  // An async function body, so top-level await works.
+  var program;
+  try {
+    program = new AsyncFunction(
+      'console', 'process', 'require', 'prompt', 'input',
+      'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval',
+      code + '\n//# sourceURL=main.js'
+    );
+  } catch (syntaxErr) {
+    out('stderr', (syntaxErr.name || 'SyntaxError') + ': ' + syntaxErr.message + '\n');
+    complete(1);
+    return;
+  }
+
+  program(
+    fakeConsole, fakeProcess, fakeRequire, prompt, prompt,
+    timers.setTimeout, timers.clearTimeout, timers.setInterval, timers.clearInterval
+  ).then(
+    function () {
+      exitCode = fakeProcess.exitCode || 0;
+      settled = true;
+      maybeComplete();
+    },
+    handleThrown
+  );
+}
+
+/* ------------------------------------------------------------------ Python */
+
+var pyodideReady = null;
+var pyodideLoaded = false;
+var pyState = { stdin: '', stdinUsed: false };
+
+function loadPython() {
+  if (!pyodideReady) {
+    pyodideReady = (async function () {
+      importScripts(PYODIDE_INDEX + 'pyodide.js');
+      var pyodide = await self.loadPyodide({ indexURL: PYODIDE_INDEX });
+      var decoder = new TextDecoder();
+      pyodide.setStdout({ write: function (buf) { out('stdout', decoder.decode(buf)); return buf.length; } });
+      pyodide.setStderr({ write: function (buf) { out('stderr', decoder.decode(buf)); return buf.length; } });
+      pyodide.setStdin({
+        stdin: function () {
+          if (pyState.stdinUsed) return null; // end of input
+          pyState.stdinUsed = true;
+          return pyState.stdin;
+        },
+        isatty: false
+      });
+      pyodideLoaded = true;
+      return pyodide;
+    })();
+    pyodideReady.catch(function () { pyodideReady = null; });
+  }
+  return pyodideReady;
+}
+
+// Pyodide's tracebacks start with its own internal frames; keep only the user's.
+function formatPythonError(message) {
+  var lines = String(message).split('\n');
+  var firstUserFrame = lines.findIndex(function (line) { return /File "<exec>"/.test(line); });
+  if (lines[0].indexOf('Traceback') === 0 && firstUserFrame > 0) {
+    lines = [lines[0]].concat(lines.slice(firstUserFrame));
+  }
+  return lines.join('\n').replace(/File "<exec>"/g, 'File "main.py"');
+}
+
+async function runPython(code, stdin) {
+  var pyodide;
+  if (!pyodideLoaded) send({ type: 'preparing' }); // first run downloads the runtime
+  try {
+    pyodide = await loadPython();
+  } catch (err) {
+    out('stderr', 'Could not load the Python runtime (Pyodide). Check your internet connection and try again.\n');
+    send({ type: 'done', exitCode: 1 });
+    return;
+  }
+
+  try {
+    // Imports such as numpy are downloaded on first use.
+    await pyodide.loadPackagesFromImports(code, { messageCallback: function () {}, errorCallback: function () {} });
+  } catch (err) {
+    // Unknown packages surface as an ImportError when the program runs.
+  }
+
+  pyState.stdin = stdin;
+  pyState.stdinUsed = false;
+
+  var globals = pyodide.globals.get('dict')();
+  globals.set('__name__', '__main__');
+  send({ type: 'started' });
+
+  var exitCode = 0;
+  try {
+    await pyodide.runPythonAsync(code, { globals: globals, filename: '<exec>' });
+  } catch (err) {
+    var message = String((err && err.message) || err);
+    var exit = /SystemExit: ?(.*)\s*$/.exec(message.trim());
+    if (err && err.type === 'SystemExit') {
+      var arg = exit ? exit[1].trim() : '';
+      if (arg === '' || arg === 'None') exitCode = 0;
+      else if (/^-?\d+$/.test(arg)) exitCode = Number(arg);
+      else {
+        out('stderr', arg + '\n');
+        exitCode = 1;
+      }
+    } else {
+      out('stderr', formatPythonError(message));
+      exitCode = 1;
+    }
+  } finally {
+    try {
+      pyodide.runPython('import sys; sys.stdout.flush(); sys.stderr.flush()');
+    } catch (e) {
+      /* ignore */
+    }
+    globals.destroy();
+  }
+  send({ type: 'done', exitCode: exitCode });
+}
+
+/* ------------------------------------------------------------------ */
+
+self.onmessage = function (event) {
+  var msg = event.data || {};
+  if (msg.type !== 'run') return;
+  if (msg.language === 'python') {
+    runPython(msg.code, msg.stdin);
+  } else {
+    runJavaScript(msg.code, msg.stdin);
+  }
+};
+    </script>
+
+    <script>
+/*
+ * Runs inside <iframe sandbox="allow-scripts"> (see runner.html). Talks to the app with postMessage:
+ *
+ *   app -> runner  { type: 'run', runId, language, code, stdin, timeoutMs, maxOutputBytes }
+ *                  { type: 'cancel', runId }
+ *   runner -> app  { type: 'ready' }
+ *                  { type: 'status', runId, status: 'preparing' | 'running' }
+ *                  { type: 'output', runId, stream: 'stdout' | 'stderr', chunk }
+ *                  { type: 'done', runId, status, exitCode, duration }
+ *
+ * The program runs in a Worker. Stopping it (timeout, output limit, cancel) terminates the Worker,
+ * which always works, even for an endless loop.
+ */
+(function () {
+  'use strict';
+
+  var workerSource = null; // blob: URL of the worker code below, created once
+  var pythonWorker = null; // kept between runs so Pyodide only loads once per page
+  var current = null; // { runId, worker, language, timer, startedAt, outputBytes, maxOutputBytes, finished }
+
+  function toApp(message) {
+    parent.postMessage(message, '*');
+  }
+
+  function workerUrl() {
+    if (!workerSource) {
+      var source = document.getElementById('worker-source').textContent;
+      workerSource = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    }
+    return workerSource;
+  }
+
+  function finish(status, exitCode, keepWorker) {
+    if (!current || current.finished) return;
+    var run = current;
+    run.finished = true;
+    clearTimeout(run.timer);
+    var duration = run.startedAt ? Date.now() - run.startedAt : 0;
+
+    if (!keepWorker) {
+      run.worker.terminate();
+      if (run.worker === pythonWorker) pythonWorker = null;
+    }
+    current = null;
+    toApp({ type: 'done', runId: run.runId, status: status, exitCode: exitCode, duration: duration });
+  }
+
+  function output(stream, chunk) {
+    if (!current || current.finished || !chunk) return;
+    var limit = current.maxOutputBytes;
+    var bytes = new TextEncoder().encode(chunk).length;
+    if (current.outputBytes + bytes > limit) {
+      var remaining = Math.max(0, limit - current.outputBytes);
+      var cut = new TextDecoder().decode(new TextEncoder().encode(chunk).slice(0, remaining));
+      if (cut) toApp({ type: 'output', runId: current.runId, stream: stream, chunk: cut });
+      toApp({
+        type: 'output',
+        runId: current.runId,
+        stream: 'stderr',
+        chunk: '\n[Output limit of ' + Math.round(limit / 1024) + ' KB reached. The program was stopped.]\n'
+      });
+      finish('failed', 137, false);
+      return;
+    }
+    current.outputBytes += bytes;
+    toApp({ type: 'output', runId: current.runId, stream: stream, chunk: chunk });
+  }
+
+  function start(msg) {
+    if (current) finish('cancelled', null, false);
+
+    var worker;
+    if (msg.language === 'python') {
+      if (!pythonWorker) pythonWorker = new Worker(workerUrl());
+      worker = pythonWorker;
+    } else {
+      worker = new Worker(workerUrl()); // fresh global scope for every JavaScript run
+    }
+
+    var run = {
+      runId: msg.runId,
+      worker: worker,
+      language: msg.language,
+      timer: null,
+      startedAt: 0,
+      outputBytes: 0,
+      maxOutputBytes: msg.maxOutputBytes || 65536,
+      finished: false
+    };
+    current = run;
+
+    worker.onmessage = function (event) {
+      if (current !== run) return;
+      var data = event.data || {};
+      if (data.type === 'preparing') {
+        toApp({ type: 'status', runId: run.runId, status: 'preparing' });
+      } else if (data.type === 'started') {
+        // The time limit covers the program only, not downloading the Python runtime.
+        run.startedAt = Date.now();
+        run.timer = setTimeout(function () {
+          output('stderr', '\n[Execution timed out after ' + msg.timeoutMs + 'ms limit]\n');
+          finish('timed_out', 124, false);
+        }, msg.timeoutMs);
+        toApp({ type: 'status', runId: run.runId, status: 'running' });
+      } else if (data.type === 'output') {
+        output(data.stream, data.chunk);
+      } else if (data.type === 'done') {
+        // A Python worker that finished normally is reused; JavaScript workers never are, so
+        // leftover timers or callbacks from this run can't print into the next one.
+        finish(data.exitCode === 0 ? 'completed' : 'failed', data.exitCode, run.language === 'python');
+      }
+    };
+
+    worker.onerror = function (event) {
+      if (current !== run) return;
+      event.preventDefault();
+      output('stderr', (event.message || 'The code runner crashed.') + '\n');
+      finish('failed', 1, false);
+    };
+
+    worker.postMessage({ type: 'run', language: msg.language, code: msg.code, stdin: msg.stdin || '' });
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== parent) return;
+    var msg = event.data || {};
+    if (msg.type === 'run') {
+      start(msg);
+    } else if (msg.type === 'cancel' && current && current.runId === msg.runId) {
+      finish('cancelled', null, false);
+    }
+  });
+
+  toApp({ type: 'ready' });
+})();
+    </script>
+  </body>
+</html>
