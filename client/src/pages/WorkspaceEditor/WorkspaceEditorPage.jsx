@@ -8,9 +8,9 @@ import {
   Terminal,
   History,
   FileCode,
-  Share2,
-  ChevronLeft,
-  ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
   Save
 } from 'lucide-react';
 import { workspaceApi } from '../../services/workspaceApi';
@@ -25,7 +25,8 @@ import { SOCKET_EVENTS } from '../../../../shared/contracts/socketEvents';
 
 import Navbar from '../../components/layout/Navbar';
 import FileExplorer from '../../components/FileExplorer/FileExplorer';
-import CollaborativeMonacoEditor, { getCollaboratorColor } from '../../components/Editor/MonacoEditor';
+import CollaborativeMonacoEditor from '../../components/Editor/MonacoEditor';
+import Avatar from '../../components/common/Avatar';
 import PresencePanel from '../../components/Presence/PresencePanel';
 import ChatPanel from '../../components/Chat/ChatPanel';
 import CommentsPanel from '../../components/Comments/CommentsPanel';
@@ -74,8 +75,11 @@ export default function WorkspaceEditorPage() {
   const [comments, setComments] = useState([]);
 
   // Panel state
-  const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
-  const [rightTab, setRightTab] = useState('chat'); // 'chat', 'comments', 'presence', null
+  // Panels start open on wide screens; on phones/tablets they open as overlays on demand
+  const [leftSidebarOpen, setLeftSidebarOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 768);
+  const [rightTab, setRightTab] = useState(() =>
+    typeof window === 'undefined' || window.innerWidth >= 1200 ? 'chat' : null
+  ); // 'chat', 'comments', 'presence', null
   const [bottomOpen, setBottomOpen] = useState(false);
 
   // Execution state
@@ -525,9 +529,20 @@ export default function WorkspaceEditorPage() {
     }
   };
 
+  const RIGHT_TABS = [
+    { id: 'chat', label: 'Chat', icon: MessageSquare },
+    { id: 'comments', label: 'Comments', icon: MessageCircle },
+    { id: 'presence', label: 'People', icon: Users }
+  ];
+
+  const viewersOnFile = activeFile
+    ? collaborators.filter(
+        (c) => c.userId !== user?.id && c.activeFileId === activeFile.id && c.status !== 'offline'
+      )
+    : [];
+
   return (
     <div className="h-screen w-screen flex flex-col bg-bg-main text-text-main overflow-hidden">
-      {/* Top Navbar */}
       <Navbar
         workspace={workspace}
         collaborators={collaborators}
@@ -537,144 +552,146 @@ export default function WorkspaceEditorPage() {
         syncLabel={syncStatus === 'offline' ? 'Offline' : syncStatus === 'error' ? 'Sync failed' : 'Loading file...'}
       />
 
-      {/* Main Workspace Body */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left: Collapsible File Explorer */}
+      <div className="relative flex-1 flex overflow-hidden">
+        {/* Left: file explorer (overlay below md) */}
         {leftSidebarOpen && (
-          <div className="w-56 shrink-0 h-full">
-            <FileExplorer
-              files={files}
-              activeFileId={activeFile?.id}
-              onSelectFile={(f) => setActiveFile(f)}
-              onCreateFile={handleCreateFile}
-              onRenameFile={handleRenameFile}
-              onDeleteFile={handleDeleteFile}
-              onDuplicateFile={handleDuplicateFile}
-            />
-          </div>
+          <>
+            <div className="md:hidden absolute inset-0 z-20 bg-black/50" onClick={() => setLeftSidebarOpen(false)} aria-hidden="true" />
+            <div className="absolute md:static inset-y-0 left-0 z-30 w-64 md:w-56 shrink-0 h-full">
+              <FileExplorer
+                files={files}
+                activeFileId={activeFile?.id}
+                onSelectFile={(f) => {
+                  setActiveFile(f);
+                  if (window.innerWidth < 768) setLeftSidebarOpen(false);
+                }}
+                onCreateFile={handleCreateFile}
+                onRenameFile={handleRenameFile}
+                onDeleteFile={handleDeleteFile}
+                onDuplicateFile={handleDuplicateFile}
+              />
+            </div>
+          </>
         )}
 
-        {/* Center: Tabs + Monaco Editor + Bottom Execution Panel */}
+        {/* Center: tab strip, editor, console */}
         <div className="flex-1 flex flex-col min-w-0 h-full">
-          {/* File Tabs Toolbar */}
-          <div className="h-9 border-b border-border bg-bg-main flex items-center justify-between px-2 select-none">
-            <div className="flex items-center space-x-1 overflow-x-auto">
+          <div className="h-9 shrink-0 border-b border-border bg-bg-main flex items-stretch justify-between pr-2 select-none">
+            <div className="flex items-stretch min-w-0">
               <button
                 onClick={() => setLeftSidebarOpen(!leftSidebarOpen)}
-                className="p-1 rounded text-text-muted hover:text-text-main hover:bg-border-hover/50 mr-1"
-                title={leftSidebarOpen ? 'Hide Files' : 'Show Files'}
+                className="w-9 shrink-0 flex items-center justify-center border-r border-border text-text-faint hover:text-text-main hover:bg-bg-raised transition-colors"
+                title={leftSidebarOpen ? 'Hide files' : 'Show files'}
+                aria-label={leftSidebarOpen ? 'Hide files' : 'Show files'}
+                aria-pressed={leftSidebarOpen}
               >
-                {leftSidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                {leftSidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
               </button>
 
               {activeFile ? (
-                <div className="flex items-center space-x-2 bg-bg-editor border-t-2 border-accent px-3 py-1.5 text-xs font-medium text-text-main rounded-t">
-                  <FileCode className="w-3.5 h-3.5 text-accent" />
-                  <span>{activeFile.name}</span>
+                <div className="relative -mb-px flex items-center gap-2 min-w-0 px-3 bg-bg-editor border-r border-border font-mono text-xs text-text-main before:absolute before:top-0 before:inset-x-0 before:h-[2px] before:bg-accent">
+                  <FileCode className="w-3.5 h-3.5 shrink-0 text-text-muted" strokeWidth={1.75} />
+                  <span className="truncate">{activeFile.name}</span>
                 </div>
               ) : (
-                <span className="text-xs text-text-muted italic px-2">No file open</span>
+                <span className="flex items-center px-3 font-mono text-xs text-text-faint">no file open</span>
               )}
 
-              {/* Active file collaborators avatar list */}
-              {activeFile && (
-                <div className="flex items-center space-x-1 pl-2">
-                  {collaborators
-                    .filter(
-                      (c) =>
-                        c.userId !== user?.id &&
-                        c.activeFileId === activeFile.id &&
-                        c.status !== 'offline'
-                    )
-                    .map((c) => (
-                      <div
-                        key={c.userId}
-                        title={`${c.name}${c.cursor?.isTyping ? ' (typing...)' : ''}`}
-                        className="relative flex items-center justify-center w-5 h-5 rounded-full border text-[9px] font-bold overflow-hidden transition-transform hover:scale-110"
-                        style={{ borderColor: getCollaboratorColor(c.userId) }}
-                      >
-                        {c.avatarUrl ? (
-                          <img src={c.avatarUrl} alt={c.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <span style={{ color: getCollaboratorColor(c.userId) }}>
-                            {(c.name || 'U').charAt(0).toUpperCase()}
-                          </span>
-                        )}
-                        {c.cursor?.isTyping && (
-                          <span className="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse border border-bg-main" />
-                        )}
-                      </div>
-                    ))}
+              {viewersOnFile.length > 0 && (
+                <div className="hidden sm:flex items-center gap-1 pl-3" aria-label="Also viewing this file">
+                  {viewersOnFile.map((c) => (
+                    <span key={c.userId} className="relative">
+                      <Avatar
+                        id={c.userId}
+                        name={c.name}
+                        src={c.avatarUrl}
+                        size="xs"
+                        title={`${c.name}${c.cursor?.isTyping ? ' (typing…)' : ''}`}
+                      />
+                      {c.cursor?.isTyping && (
+                        <span className="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-success ring-1 ring-bg-main" />
+                      )}
+                    </span>
+                  ))}
                 </div>
               )}
             </div>
 
-            <div className="flex items-center space-x-2 text-xs">
+            <div className="flex items-center gap-0.5 shrink-0">
               <button
                 onClick={() => setBottomOpen((open) => !open)}
-                className="flex items-center space-x-1 px-2.5 py-1 rounded bg-border text-text-main hover:bg-border-hover transition-colors font-medium"
+                className="tool-btn"
+                aria-pressed={bottomOpen}
                 title={bottomOpen ? 'Hide console' : 'Show console (output & stdin)'}
               >
-                <Terminal className="w-3.5 h-3.5 text-accent" />
-                <span>Console</span>
+                <Terminal className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">Console</span>
               </button>
-              <button
-                onClick={() => setSnapshotModalOpen(true)}
-                className="flex items-center space-x-1 px-2.5 py-1 rounded bg-border text-text-main hover:bg-border-hover transition-colors font-medium"
-                title="Create revision snapshot"
-              >
-                <Save className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Save Revision</span>
+              <button onClick={() => setSnapshotModalOpen(true)} className="tool-btn" title="Save a named revision snapshot">
+                <Save className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">Save revision</span>
               </button>
-              <Link
-                to={`/workspaces/${workspaceId}/history`}
-                className="flex items-center space-x-1 px-2.5 py-1 rounded bg-border text-text-main hover:bg-border-hover transition-colors font-medium"
-              >
-                <History className="w-3.5 h-3.5 text-accent" />
-                <span>History</span>
+              <Link to={`/workspaces/${workspaceId}/history`} className="tool-btn" title="Revision history">
+                <History className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">History</span>
               </Link>
             </div>
           </div>
 
-          {/* Monaco Editor Container */}
           <div className="flex-1 relative overflow-hidden bg-bg-editor">
             {activeFile && ydoc && docFileId === activeFile.id ? (
               <>
-              {syncStatus !== 'synced' && (
-                <div className="absolute inset-0 z-10 flex items-center justify-center bg-bg-editor/80 text-xs text-text-muted pointer-events-none">
-                  {syncStatus === 'offline'
-                    ? 'Connection lost. Reconnecting...'
-                    : syncStatus === 'error'
-                      ? 'Could not load this file. Try reopening it.'
-                      : 'Loading file...'}
-                </div>
-              )}
-              <CollaborativeMonacoEditor
-                activeFile={activeFile}
-                ydoc={ydoc}
-                provider={provider}
-                collaborators={collaborators}
-                currentUserId={user?.id}
-                onCursorChange={(pos) => {
-                  if (socketRef.current?.connected) {
-                    socketRef.current.emit(SOCKET_EVENTS.PRESENCE_UPDATE, {
-                      workspaceId,
-                      activeFileId: activeFile.id,
-                      status: 'active',
-                      cursor: pos
-                    });
-                  }
-                }}
-              />
+                {syncStatus !== 'synced' && (
+                  <div className="absolute inset-x-0 top-0 z-10 flex justify-center pointer-events-none">
+                    <span
+                      className={`mt-3 inline-flex items-center gap-2 px-3 h-7 rounded-[3px] border font-mono text-2xs bg-bg-card ${
+                        syncStatus === 'error' ? 'border-error/50 text-error' : 'border-border-strong text-text-muted'
+                      }`}
+                      role="status"
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${syncStatus === 'error' ? 'bg-error' : 'bg-warning animate-caret'}`} />
+                      {syncStatus === 'offline'
+                        ? 'connection lost — reconnecting'
+                        : syncStatus === 'error'
+                          ? 'could not load this file — try reopening it'
+                          : 'loading file'}
+                    </span>
+                  </div>
+                )}
+                <CollaborativeMonacoEditor
+                  activeFile={activeFile}
+                  ydoc={ydoc}
+                  provider={provider}
+                  collaborators={collaborators}
+                  currentUserId={user?.id}
+                  onCursorChange={(pos) => {
+                    if (socketRef.current?.connected) {
+                      socketRef.current.emit(SOCKET_EVENTS.PRESENCE_UPDATE, {
+                        workspaceId,
+                        activeFileId: activeFile.id,
+                        status: 'active',
+                        cursor: pos
+                      });
+                    }
+                  }}
+                />
               </>
             ) : (
-              <div className="h-full flex items-center justify-center text-text-muted text-sm">
-                Select or create a file from the explorer to begin editing.
+              <div className="h-full flex items-center justify-center p-6">
+                <div className="max-w-xs font-mono text-xs leading-6 text-text-faint">
+                  <p className="text-text-muted">No file open.</p>
+                  <p>
+                    Pick one from the{' '}
+                    <button onClick={() => setLeftSidebarOpen(true)} className="text-text-main underline underline-offset-4 decoration-border-strong hover:decoration-accent">
+                      explorer
+                    </button>
+                    , or create a new file there.
+                  </p>
+                </div>
               </div>
             )}
           </div>
 
-          {/* Bottom Execution Terminal */}
           {bottomOpen && (
             <ExecutionPanel
               execution={execution}
@@ -688,93 +705,78 @@ export default function WorkspaceEditorPage() {
           )}
         </div>
 
-        {/* Right: Collapsible Tool Panels */}
+        {/* Right: chat / comments / people (overlay below xl) */}
         {rightTab && (
-          <div className="w-80 shrink-0 h-full border-l border-border bg-bg-card flex flex-col">
-            <div className="h-9 border-b border-border flex items-center justify-between px-2 bg-bg-main text-xs">
-              <div className="flex items-center space-x-1">
-                {[
-                  { id: 'chat', label: 'Chat', icon: MessageSquare },
-                  { id: 'comments', label: 'Comments', icon: MessageCircle },
-                  { id: 'presence', label: 'Team', icon: Users }
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    onClick={() => setRightTab(tab.id)}
-                    className={`flex items-center space-x-1 px-2.5 py-1 rounded text-xs transition-colors ${
-                      rightTab === tab.id
-                        ? 'bg-accent/20 text-accent font-semibold'
-                        : 'text-text-muted hover:text-text-main'
-                    }`}
-                  >
-                    <tab.icon className="w-3.5 h-3.5" />
-                    <span>{tab.label}</span>
-                  </button>
-                ))}
+          <>
+            <div className="xl:hidden absolute inset-0 z-20 bg-black/50" onClick={() => setRightTab(null)} aria-hidden="true" />
+            <div className="absolute xl:static inset-y-0 right-0 z-30 w-full max-w-[22rem] xl:w-80 shrink-0 h-full border-l border-border bg-bg-card flex flex-col">
+              <div className="h-9 shrink-0 border-b border-border flex items-stretch justify-between pl-3 pr-1 bg-bg-main">
+                <div className="flex items-stretch gap-4" role="tablist" aria-label="Side panel">
+                  {RIGHT_TABS.map((tab) => (
+                    <button
+                      key={tab.id}
+                      role="tab"
+                      aria-selected={rightTab === tab.id}
+                      onClick={() => setRightTab(tab.id)}
+                      className={`relative text-xs transition-colors ${
+                        rightTab === tab.id
+                          ? 'text-text-main after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-accent'
+                          : 'text-text-faint hover:text-text-main'
+                      }`}
+                    >
+                      {tab.label}
+                      {tab.id === 'presence' && collaborators.length > 0 && (
+                        <span className="ml-1 font-mono text-2xs text-text-faint">{collaborators.length}</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  onClick={() => setRightTab(null)}
+                  className="my-auto p-1.5 rounded-[3px] text-text-faint hover:text-text-main hover:bg-bg-raised"
+                  title="Close panel"
+                  aria-label="Close panel"
+                >
+                  <PanelRightClose className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                onClick={() => setRightTab(null)}
-                className="text-text-muted hover:text-text-main p-1"
-                title="Close panel"
-              >
-                &times;
-              </button>
-            </div>
 
-            <div className="flex-1 overflow-hidden">
-              {rightTab === 'chat' && (
-                <ChatPanel
-                  messages={chatMessages}
-                  onSendMessage={handleSendMessage}
-                  currentUser={user}
-                />
-              )}
-              {rightTab === 'comments' && (
-                <CommentsPanel
-                  comments={comments}
-                  files={files}
-                  activeFile={activeFile}
-                  onCreateComment={handleCreateComment}
-                  onReplyComment={handleReplyComment}
-                  onResolveComment={handleResolveComment}
-                  onReopenComment={handleReopenComment}
-                  onDeleteComment={handleDeleteComment}
-                />
-              )}
-              {rightTab === 'presence' && (
-                <PresencePanel
-                  collaborators={collaborators}
-                  activeFile={activeFile}
-                />
-              )}
+              <div className="flex-1 overflow-hidden">
+                {rightTab === 'chat' && (
+                  <ChatPanel messages={chatMessages} onSendMessage={handleSendMessage} currentUser={user} />
+                )}
+                {rightTab === 'comments' && (
+                  <CommentsPanel
+                    comments={comments}
+                    files={files}
+                    activeFile={activeFile}
+                    onCreateComment={handleCreateComment}
+                    onReplyComment={handleReplyComment}
+                    onResolveComment={handleResolveComment}
+                    onReopenComment={handleReopenComment}
+                    onDeleteComment={handleDeleteComment}
+                  />
+                )}
+                {rightTab === 'presence' && <PresencePanel collaborators={collaborators} activeFile={activeFile} />}
+              </div>
             </div>
-          </div>
+          </>
         )}
 
-        {/* Right Toggle Bar when panel is collapsed */}
+        {/* Collapsed rail */}
         {!rightTab && (
-          <div className="w-10 shrink-0 border-l border-border bg-bg-card flex flex-col items-center py-2 space-y-3">
-            <button
-              onClick={() => setRightTab('chat')}
-              className="p-2 text-text-muted hover:text-accent rounded"
-              title="Open Chat"
-            >
-              <MessageSquare className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setRightTab('comments')}
-              className="p-2 text-text-muted hover:text-accent rounded"
-              title="Open Comments"
-            >
-              <MessageCircle className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setRightTab('presence')}
-              className="p-2 text-text-muted hover:text-accent rounded"
-              title="Open Team"
-            >
-              <Users className="w-4 h-4" />
-            </button>
+          <div className="w-10 shrink-0 border-l border-border bg-bg-main flex flex-col items-center py-1.5 gap-0.5">
+            {RIGHT_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setRightTab(tab.id)}
+                className="w-8 h-8 flex items-center justify-center rounded-[3px] text-text-faint hover:text-text-main hover:bg-bg-raised transition-colors"
+                title={`Open ${tab.label}`}
+                aria-label={`Open ${tab.label}`}
+              >
+                <tab.icon className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+            ))}
           </div>
         )}
       </div>
@@ -783,23 +785,23 @@ export default function WorkspaceEditorPage() {
       <Modal
         isOpen={snapshotModalOpen}
         onClose={() => setSnapshotModalOpen(false)}
-        title="Create Revision Snapshot"
+        title="Save a revision"
       >
         <form onSubmit={handleCreateSnapshot} className="space-y-4">
           <Input
-            label="Revision Message"
+            label="What changed?"
             value={snapshotMessage}
             onChange={(e) => setSnapshotMessage(e.target.value)}
             placeholder="e.g. Added auth middleware and tested endpoints"
             required
             autoFocus
           />
-          <div className="flex justify-end space-x-2">
+          <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setSnapshotModalOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" loading={creatingSnapshot}>
-              Create Snapshot
+              Save revision
             </Button>
           </div>
         </form>

@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { User, CheckCircle2 } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { authApi } from '../../services/authApi';
 import AppLayout from '../../components/layout/AppLayout';
-import Card from '../../components/common/Card';
+import PageHeader from '../../components/layout/PageHeader';
+import SettingsSection from '../../components/layout/SettingsSection';
+import Avatar from '../../components/common/Avatar';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
 import { useToast } from '../../context/ToastContext';
@@ -34,53 +36,41 @@ export default function ProfilePage() {
 
   return (
     <AppLayout>
-      <div className="max-w-2xl mx-auto space-y-6">
-        <div>
-          <h1 className="text-xl font-bold text-text-main flex items-center space-x-2">
-            <User className="w-5 h-5 text-accent" />
-            <span>User Profile</span>
-          </h1>
-          <p className="text-xs text-text-muted">Manage your personal details and collaborator display identity</p>
-        </div>
+      <div className="max-w-4xl mx-auto">
+        <PageHeader title="Profile" description="How you appear to collaborators — next to your cursor, in chat and in member lists." />
 
-        <Card className="space-y-6">
-          <div className="flex items-center space-x-4">
-            <div className="w-16 h-16 rounded-full bg-accent/20 border-2 border-accent/40 flex items-center justify-center font-bold text-2xl text-accent">
-              {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
-            </div>
-            <div>
-              <p className="text-base font-semibold text-text-main">{user?.name}</p>
-              <p className="text-xs text-text-muted">{user?.email}</p>
+        <SettingsSection id="identity-h" title="Identity" description="Your name and avatar are shown to everyone in workspaces you belong to.">
+          <div className="flex items-center gap-4 mb-6">
+            <Avatar id={user?.id} name={name || user?.name} src={avatarUrl || user?.avatarUrl} size="lg" />
+            <div className="min-w-0">
+              <p className="text-[15px] font-medium text-text-main truncate">{name || user?.name}</p>
+              <p className="font-mono text-2xs text-text-faint truncate">{user?.email}</p>
             </div>
           </div>
 
           {success && (
-            <div className="p-3 bg-success/15 border border-success/30 rounded-surface text-xs text-success flex items-center space-x-2">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Profile updated successfully!</span>
+            <div className="alert-success mb-5 flex items-center gap-2" role="status">
+              <CheckCircle2 className="w-4 h-4 text-success" />
+              Profile saved.
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <Input
-              label="Display Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
+          <form onSubmit={handleSubmit} className="space-y-5 max-w-md">
+            <Input label="Display name" value={name} onChange={(e) => setName(e.target.value)} required />
 
             <Input
-              label="Avatar Image URL (Optional)"
+              label="Avatar image URL"
+              hint="optional"
               value={avatarUrl}
               onChange={(e) => setAvatarUrl(e.target.value)}
               placeholder="https://example.com/avatar.png"
             />
 
             <Button type="submit" variant="primary" loading={saving}>
-              Save Profile
+              Save profile
             </Button>
           </form>
-        </Card>
+        </SettingsSection>
       </div>
     </AppLayout>
   );

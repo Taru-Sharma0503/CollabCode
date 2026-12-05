@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { Terminal, Square, Trash2, CheckCircle2, AlertTriangle, Clock } from 'lucide-react';
-import Button from '../common/Button';
+import { Square, Trash2 } from 'lucide-react';
 
 export default function ExecutionPanel({
   execution = null,
@@ -13,127 +12,95 @@ export default function ExecutionPanel({
 }) {
   const [activeTab, setActiveTab] = useState('output'); // 'output', 'stdin'
 
-  const getStatusBadge = () => {
+  const getStatus = () => {
     if (!execution) return null;
-
-    switch (execution.status) {
-      case 'running':
-        return (
-          <span className="flex items-center space-x-1 text-xs text-accent bg-accent/15 px-2 py-0.5 rounded-full border border-accent/30 animate-pulse">
-            <Clock className="w-3 h-3" />
-            <span>Running...</span>
-          </span>
-        );
-      case 'completed':
-        return (
-          <span className="flex items-center space-x-1 text-xs text-success bg-success/15 px-2 py-0.5 rounded-full border border-success/30">
-            <CheckCircle2 className="w-3 h-3" />
-            <span>Finished (Exit {execution.exitCode ?? 0})</span>
-          </span>
-        );
-      case 'failed':
-      case 'timed_out':
-        return (
-          <span className="flex items-center space-x-1 text-xs text-error bg-error/15 px-2 py-0.5 rounded-full border border-error/30">
-            <AlertTriangle className="w-3 h-3" />
-            <span>{execution.status === 'timed_out' ? 'Timed Out (5s limit)' : 'Failed'}</span>
-          </span>
-        );
-      case 'cancelled':
-        return (
-          <span className="text-xs text-text-muted bg-border px-2 py-0.5 rounded-full">
-            Cancelled
-          </span>
-        );
-      default:
-        return null;
-    }
+    const map = {
+      running: { dot: 'bg-accent animate-caret', text: 'text-text-muted', label: 'running' },
+      completed: { dot: 'bg-success', text: 'text-success', label: `exit ${execution.exitCode ?? 0}` },
+      failed: { dot: 'bg-error', text: 'text-error', label: execution.exitCode != null ? `exit ${execution.exitCode}` : 'failed' },
+      timed_out: { dot: 'bg-error', text: 'text-error', label: 'timed out (5s limit)' },
+      cancelled: { dot: 'bg-text-faint', text: 'text-text-faint', label: 'cancelled' }
+    };
+    const st = map[execution.status];
+    if (!st) return null;
+    return (
+      <span className={`inline-flex items-center gap-1.5 ${st.text}`} role="status">
+        <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
+        {st.label}
+      </span>
+    );
   };
 
-  return (
-    <div className="h-48 border-t border-border bg-bg-editor flex flex-col font-mono text-xs select-none">
-      {/* Panel Toolbar */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-border bg-bg-card text-text-muted">
-        <div className="flex items-center space-x-3">
-          <div className="flex items-center space-x-1 text-text-main font-semibold">
-            <Terminal className="w-3.5 h-3.5 text-accent" />
-            <span>Output Console</span>
-          </div>
+  const tabCls = (active) =>
+    `relative h-9 px-1 transition-colors ${
+      active ? 'text-text-main after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-accent' : 'text-text-faint hover:text-text-main'
+    }`;
 
-          <div className="flex items-center space-x-1">
-            <button
-              onClick={() => setActiveTab('output')}
-              className={`px-2 py-0.5 rounded transition-colors ${
-                activeTab === 'output' ? 'bg-border text-text-main font-medium' : 'hover:text-text-main'
-              }`}
-            >
-              Console Output
-            </button>
-            <button
-              onClick={() => setActiveTab('stdin')}
-              className={`px-2 py-0.5 rounded transition-colors ${
-                activeTab === 'stdin' ? 'bg-border text-text-main font-medium' : 'hover:text-text-main'
-              }`}
-            >
-              Standard Input (stdin)
-            </button>
-          </div>
+  return (
+    <div className="h-56 shrink-0 border-t border-border bg-bg-editor flex flex-col font-mono text-xs">
+      <div className="flex items-center justify-between pl-3 pr-2 border-b border-border bg-bg-main text-2xs select-none">
+        <div className="flex items-center gap-4" role="tablist" aria-label="Console">
+          <button role="tab" aria-selected={activeTab === 'output'} onClick={() => setActiveTab('output')} className={tabCls(activeTab === 'output')}>
+            OUTPUT
+          </button>
+          <button role="tab" aria-selected={activeTab === 'stdin'} onClick={() => setActiveTab('stdin')} className={tabCls(activeTab === 'stdin')}>
+            STDIN{stdinValue ? <span className="ml-1 text-accent">●</span> : null}
+          </button>
         </div>
 
-        <div className="flex items-center space-x-2">
-          {getStatusBadge()}
+        <div className="flex items-center gap-3 text-text-faint">
+          {getStatus()}
 
           {execution?.duration !== undefined && execution.duration !== null && (
-            <span className="text-[11px] text-text-muted">{execution.duration}ms</span>
+            <span className="tabular-nums">{execution.duration}ms</span>
           )}
 
           {isExecuting && (
             <button
               onClick={onCancel}
-              className="flex items-center space-x-1 px-2 py-0.5 rounded bg-error/20 text-error hover:bg-error/30 transition-colors"
+              className="inline-flex items-center gap-1 h-6 px-2 rounded-[3px] border border-error/50 text-error hover:bg-error hover:text-bg-main transition-colors"
             >
               <Square className="w-3 h-3" />
-              <span>Stop</span>
+              stop
             </button>
           )}
 
           <button
             onClick={onClear}
             title="Clear output"
-            className="p-1 text-text-muted hover:text-text-main transition-colors"
+            aria-label="Clear output"
+            className="p-1 rounded-[3px] text-text-faint hover:text-text-main hover:bg-bg-raised transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Output Console Display */}
-      <div className="flex-1 overflow-y-auto p-3 text-text-main select-text font-mono whitespace-pre-wrap leading-relaxed">
+      <div className="flex-1 overflow-y-auto px-4 py-3 text-text-main whitespace-pre-wrap leading-relaxed">
         {activeTab === 'output' ? (
           outputChunks.length === 0 ? (
-            <span className="text-text-muted italic select-none">
-              Click &quot;Run Code&quot; above to execute code in the sandbox.
+            <span className="text-text-faint select-none">
+              <span className="text-text-muted">$</span> press Run to execute the active file in the sandbox
+              <span className="inline-block w-[7px] h-[13px] -mb-[2px] ml-1 bg-text-faint animate-caret" />
             </span>
           ) : (
             outputChunks.map((chunk, idx) => (
-              <span
-                key={idx}
-                className={chunk.stream === 'stderr' ? 'text-error' : 'text-text-main'}
-              >
+              <span key={idx} className={chunk.stream === 'stderr' ? 'text-error' : 'text-text-main'}>
                 {chunk.text}
               </span>
             ))
           )
         ) : (
-          <div className="h-full flex flex-col space-y-2">
-            <p className="text-text-muted text-[11px]">
-              Provide standard input lines to pass into the process during execution:
-            </p>
+          <div className="h-full flex flex-col gap-2 whitespace-normal">
+            <label htmlFor="stdin-input" className="text-text-faint text-2xs">
+              Lines here are piped to the program's standard input on the next run.
+            </label>
             <textarea
+              id="stdin-input"
               value={stdinValue}
               onChange={(e) => onStdinChange?.(e.target.value)}
-              placeholder="e.g. 42&#10;Alice"
-              className="flex-1 bg-bg-main border border-border rounded-surface p-2 text-text-main focus:outline-none focus:border-accent resize-none"
+              placeholder={'42\nAlice'}
+              className="flex-1 bg-bg-main border border-border rounded-[3px] p-2.5 text-text-main placeholder:text-text-faint focus:outline-none focus:border-accent resize-none"
             />
           </div>
         )}

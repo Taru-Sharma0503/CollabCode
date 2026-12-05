@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { History, ArrowLeft, RotateCcw, GitCompare, Clock, User, ArrowLeftRight, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, RotateCcw, GitCompare, ArrowLeftRight, CheckCircle2 } from 'lucide-react';
 import { revisionApi } from '../../services/revisionApi';
 import { workspaceApi } from '../../services/workspaceApi';
 import AppLayout from '../../components/layout/AppLayout';
-import Card from '../../components/common/Card';
+import PageHeader from '../../components/layout/PageHeader';
 import Button from '../../components/common/Button';
 import DiffViewer from '../../components/DiffViewer/DiffViewer';
 import { useToast } from '../../context/ToastContext';
@@ -133,237 +133,220 @@ export default function RevisionHistoryPage() {
   const fromRev = revisions.find((r) => (r.id || r._id) === fromRevId);
   const toRev = revisions.find((r) => (r.id || r._id) === toRevId);
 
+  const pickBtn = (active, kind) =>
+    `h-6 px-2 rounded-[2px] font-mono text-2xs transition-colors ${
+      active
+        ? kind === 'target'
+          ? 'bg-accent text-accent-ink'
+          : 'bg-text-muted text-bg-main'
+        : 'text-text-faint border border-border hover:text-text-main hover:border-border-strong'
+    }`;
+
+  const statusColor = (st) => (st === 'added' ? 'text-success' : st === 'deleted' ? 'text-error' : 'text-warning');
+
   return (
     <AppLayout>
-      <div className="max-w-7xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <Link to={`/workspaces/${workspaceId}/editor`}>
-              <Button variant="secondary" size="sm" icon={ArrowLeft}>
-                Back to Editor
-              </Button>
-            </Link>
-            <div>
-              <h1 className="text-xl font-bold text-text-main flex items-center space-x-2">
-                <History className="w-5 h-5 text-accent" />
-                <span>Revision History & Diffs</span>
-              </h1>
-              <p className="text-xs text-text-muted">Compare snapshots and restore previous checkpoints</p>
-            </div>
-          </div>
-
-          {/* Comparison summary status in top bar */}
-          {fromRev && toRev && (
-            <div className="flex items-center space-x-2 text-xs">
-              <div className="flex items-center space-x-1.5 px-3 py-1.5 rounded bg-bg-card border border-border">
-                <span className="text-text-muted">Base:</span>
-                <span className="font-bold text-text-main">v{fromRev.version}</span>
-                <span className="text-text-muted">➔</span>
-                <span className="text-text-muted">Target:</span>
-                <span className="font-bold text-accent">v{toRev.version}</span>
-              </div>
-              <button
-                onClick={handleSwap}
-                className="px-2.5 py-1.5 rounded bg-bg-card border border-border text-text-muted hover:text-text-main hover:bg-border-hover/50 text-xs transition-colors flex items-center space-x-1.5"
-                title="Swap Base and Target"
-              >
-                <ArrowLeftRight className="w-3.5 h-3.5 text-accent" />
-                <span>Swap</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left: Revisions Timeline */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-text-main">Timeline Snapshots ({revisions.length})</h2>
-              {revisions.length > 0 && (
-                <span className="text-[11px] text-text-muted">Newest to oldest</span>
-              )}
-            </div>
-
-            <Card className="divide-y divide-border/60 p-0 overflow-hidden max-h-[75vh] overflow-y-auto">
-              {revisions.length === 0 ? (
-                <div className="p-6 text-center text-xs text-text-muted">
-                  No revisions yet. Click &quot;Save Revision&quot; inside the editor to create snapshots.
+      <div className="max-w-7xl mx-auto">
+        <PageHeader
+          trail={[
+            { label: 'workspaces', to: '/dashboard' },
+            { label: workspace?.name || '…', to: `/workspaces/${workspaceId}` },
+            { label: 'history' }
+          ]}
+          title="Revision history"
+          description="Choose a base and a target snapshot to compare them file by file."
+          actions={
+            <>
+              {fromRev && toRev && (
+                <div className="inline-flex items-center h-9 rounded-surface border border-border font-mono text-xs">
+                  <span className="px-3 text-text-muted">
+                    v{fromRev.version} <span className="text-text-faint">→</span>{' '}
+                    <span className="text-accent">v{toRev.version}</span>
+                  </span>
+                  <button
+                    onClick={handleSwap}
+                    className="h-full px-2.5 border-l border-border text-text-faint hover:text-text-main hover:bg-bg-raised transition-colors"
+                    title="Swap base and target"
+                    aria-label="Swap base and target"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-              ) : (
-                revisions.map((rev, idx) => {
-                  const rId = rev.id || rev._id;
-                  const isFrom = fromRevId === rId;
-                  const isTo = toRevId === rId;
-
-                  return (
-                    <div
-                      key={rId}
-                      className={`p-4 space-y-2.5 transition-colors ${
-                        isTo ? 'bg-accent/15 border-l-4 border-accent' :
-                        isFrom ? 'bg-border-hover/40 border-l-4 border-text-muted' : 'hover:bg-bg-editor/40'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <div className="flex items-center space-x-2">
-                            <span className="text-[11px] font-bold text-accent bg-accent/20 px-1.5 py-0.5 rounded">
-                              v{rev.version}
-                            </span>
-                            {isTo && (
-                              <span className="text-[10px] font-semibold text-accent bg-accent/20 px-1.5 py-0.5 rounded">
-                                Target (To)
-                              </span>
-                            )}
-                            {isFrom && (
-                              <span className="text-[10px] font-semibold text-text-muted bg-border px-1.5 py-0.5 rounded">
-                                Base (From)
-                              </span>
-                            )}
-                          </div>
-                          <h4 className="text-xs font-semibold text-text-main mt-1">{rev.message}</h4>
-                        </div>
-                        {canRestore && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleRestore(rId)}
-                          loading={restoring}
-                          icon={RotateCcw}
-                          className="text-[11px] hover:text-warning"
-                        >
-                          Restore
-                        </Button>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between text-[11px] text-text-muted">
-                        <span className="flex items-center space-x-1">
-                          <User className="w-3 h-3" />
-                          <span>{rev.createdBy?.name || 'User'}</span>
-                        </span>
-                        <span className="flex items-center space-x-1">
-                          <Clock className="w-3 h-3" />
-                          <span>{new Date(rev.createdAt).toLocaleString()}</span>
-                        </span>
-                      </div>
-
-                      {/* Action buttons: Base, Target, and Compare with previous */}
-                      <div className="flex items-center justify-between pt-1 border-t border-border/40 text-[11px]">
-                        <div className="flex items-center space-x-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleSelectBase(rId)}
-                            className={`px-2 py-1 rounded transition-colors text-xs ${
-                              isFrom
-                                ? 'bg-text-muted text-bg-main font-bold shadow-sm'
-                                : 'bg-bg-card text-text-muted hover:text-text-main border border-border hover:border-text-muted'
-                            }`}
-                          >
-                            {isFrom ? '✓ Base' : 'Set as Base'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectTarget(rId)}
-                            className={`px-2 py-1 rounded transition-colors text-xs ${
-                              isTo
-                                ? 'bg-accent text-white font-bold shadow-sm'
-                                : 'bg-bg-card text-text-muted hover:text-text-main border border-border hover:border-accent'
-                            }`}
-                          >
-                            {isTo ? '✓ Target' : 'Set as Target'}
-                          </button>
-                        </div>
-
-                        {idx < revisions.length - 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleCompareWithPrevious(rId, revisions[idx + 1].id || revisions[idx + 1]._id)
-                            }
-                            className="text-accent hover:underline text-[11px] flex items-center space-x-1 font-medium"
-                            title={`Compare v${rev.version} with previous v${revisions[idx + 1].version}`}
-                          >
-                            <GitCompare className="w-3 h-3" />
-                            <span>vs v{revisions[idx + 1].version}</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
               )}
-            </Card>
-          </div>
+              <Link to={`/workspaces/${workspaceId}/editor`}>
+                <Button variant="secondary" icon={ArrowLeft}>
+                  Editor
+                </Button>
+              </Link>
+            </>
+          }
+        />
 
-          {/* Right: Diff Viewer */}
-          <div className="lg:col-span-2 space-y-3 h-[75vh] flex flex-col">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-text-main flex items-center space-x-2">
-                <GitCompare className="w-4 h-4 text-accent" />
-                <span>Changed Files ({diffFiles.length})</span>
+        <div className="mt-6 grid grid-cols-1 lg:grid-cols-[20rem_minmax(0,1fr)] gap-6">
+          {/* Timeline */}
+          <section aria-labelledby="timeline-h" className="min-w-0">
+            <div className="flex items-center justify-between mb-2">
+              <h2 id="timeline-h" className="text-sm font-semibold text-text-main">
+                Snapshots <span className="ml-1 font-mono text-xs font-normal text-text-faint">{revisions.length}</span>
               </h2>
+              {revisions.length > 0 && <span className="label-mono">newest first</span>}
+            </div>
 
-              {diffFiles.length > 0 && (
-                <div className="flex items-center space-x-1 overflow-x-auto max-w-md">
-                  {diffFiles.map((file, idx) => {
-                    const badgeColor =
-                      file.status === 'added'
-                        ? 'text-emerald-400'
-                        : file.status === 'deleted'
-                        ? 'text-rose-400'
-                        : 'text-amber-400';
+            <div className="border border-border rounded-surface bg-bg-card max-h-[70vh] overflow-y-auto">
+              {loading ? (
+                <p className="p-4 font-mono text-xs text-text-faint">loading…</p>
+              ) : revisions.length === 0 ? (
+                <p className="p-4 text-xs leading-5 text-text-muted">
+                  No revisions yet. Use <span className="text-text-main">Save revision</span> in the editor to create one.
+                </p>
+              ) : (
+                <ol className="divide-y divide-border">
+                  {revisions.map((rev, idx) => {
+                    const rId = rev.id || rev._id;
+                    const isFrom = fromRevId === rId;
+                    const isTo = toRevId === rId;
+                    const prev = revisions[idx + 1];
 
                     return (
-                      <button
-                        key={idx}
-                        onClick={() => setSelectedFileIdx(idx)}
-                        className={`px-2.5 py-1 rounded text-xs transition-colors flex items-center space-x-1.5 shrink-0 ${
-                          selectedFileIdx === idx
-                            ? 'bg-accent/20 text-accent font-semibold border border-accent/40 shadow-sm'
-                            : 'bg-bg-card border border-border text-text-muted hover:text-text-main'
-                        }`}
+                      <li
+                        key={rId}
+                        className={`relative px-3.5 py-3 space-y-2 ${isTo || isFrom ? 'bg-bg-raised' : ''} ${
+                          isTo ? 'before:absolute before:left-0 before:inset-y-0 before:w-[2px] before:bg-accent' : ''
+                        } ${isFrom ? 'before:absolute before:left-0 before:inset-y-0 before:w-[2px] before:bg-text-muted' : ''}`}
                       >
-                        <span>{file.name}</span>
-                        <span className={`text-[10px] font-bold uppercase ${badgeColor}`}>
-                          {file.status}
-                        </span>
-                      </button>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-mono text-2xs text-text-faint">
+                              <span className={isTo ? 'text-accent' : 'text-text-muted'}>v{rev.version}</span>
+                              {' · '}
+                              {rev.createdBy?.name || 'unknown'}
+                            </p>
+                            <h3 className="mt-0.5 text-[13px] leading-5 font-medium text-text-main">{rev.message}</h3>
+                            <p className="font-mono text-2xs text-text-faint mt-0.5">
+                              {new Date(rev.createdAt).toLocaleString(undefined, {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })}
+                            </p>
+                          </div>
+                          {canRestore && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleRestore(rId)}
+                              loading={restoring}
+                              icon={RotateCcw}
+                              className="shrink-0 -mr-1.5"
+                              title={`Restore the workspace to v${rev.version}`}
+                            >
+                              Restore
+                            </Button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <button type="button" onClick={() => handleSelectBase(rId)} aria-pressed={isFrom} className={pickBtn(isFrom, 'base')}>
+                              base
+                            </button>
+                            <button type="button" onClick={() => handleSelectTarget(rId)} aria-pressed={isTo} className={pickBtn(isTo, 'target')}>
+                              target
+                            </button>
+                          </div>
+
+                          {prev && (
+                            <button
+                              type="button"
+                              onClick={() => handleCompareWithPrevious(rId, prev.id || prev._id)}
+                              className="inline-flex items-center gap-1 font-mono text-2xs text-text-faint hover:text-text-main transition-colors"
+                              title={`Compare v${rev.version} with previous v${prev.version}`}
+                            >
+                              <GitCompare className="w-3 h-3" />
+                              vs v{prev.version}
+                            </button>
+                          )}
+                        </div>
+                      </li>
                     );
                   })}
-                </div>
+                </ol>
               )}
+            </div>
+          </section>
+
+          {/* Diff */}
+          <section aria-labelledby="diff-h" className="min-w-0 flex flex-col h-[70vh] min-h-[420px] lg:mt-0">
+            <div className="flex items-center justify-between gap-4 mb-2 min-w-0">
+              <h2 id="diff-h" className="text-sm font-semibold text-text-main shrink-0">
+                Changed files <span className="ml-1 font-mono text-xs font-normal text-text-faint">{diffFiles.length}</span>
+              </h2>
             </div>
 
-            <div className="flex-1 bg-bg-card border border-border rounded-surface overflow-hidden">
-              {comparing ? (
-                <div className="h-full flex items-center justify-center text-xs text-text-muted">
-                  Calculating line diffs...
+            <div className="flex-1 min-h-0 flex flex-col border border-border rounded-surface overflow-hidden bg-bg-card">
+              {diffFiles.length > 0 && !comparing && fromRevId !== toRevId && (
+                <div className="flex items-stretch gap-0 overflow-x-auto border-b border-border bg-bg-main shrink-0" role="tablist" aria-label="Changed files">
+                  {diffFiles.map((file, idx) => (
+                    <button
+                      key={idx}
+                      role="tab"
+                      aria-selected={selectedFileIdx === idx}
+                      onClick={() => setSelectedFileIdx(idx)}
+                      className={`relative shrink-0 flex items-center gap-2 h-9 px-3 border-r border-border font-mono text-xs transition-colors ${
+                        selectedFileIdx === idx
+                          ? 'bg-bg-card text-text-main before:absolute before:top-0 before:inset-x-0 before:h-[2px] before:bg-accent'
+                          : 'text-text-faint hover:text-text-main'
+                      }`}
+                    >
+                      {file.name}
+                      <span className={`text-2xs ${statusColor(file.status)}`}>
+                        {file.status === 'added' ? 'A' : file.status === 'deleted' ? 'D' : 'M'}
+                      </span>
+                    </button>
+                  ))}
                 </div>
-              ) : !fromRevId || !toRevId ? (
-                <div className="h-full flex items-center justify-center text-xs text-text-muted p-6 text-center">
-                  Select Base (From) and Target (To) revisions on the left to inspect file differences.
-                </div>
-              ) : fromRevId === toRevId ? (
-                <div className="h-full flex items-center justify-center text-xs text-text-muted p-6 text-center">
-                  Base and Target are the same revision (v{fromRev?.version}). Select two different revisions to compare.
-                </div>
-              ) : diffFiles.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-xs text-text-muted p-6 text-center space-y-2">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-400 opacity-80" />
-                  <p className="font-medium text-text-main">No file changes detected</p>
-                  <p>All files in Revision v{fromRev?.version} and v{toRev?.version} have identical contents.</p>
-                </div>
-              ) : (
-                <DiffViewer
-                  fileName={diffFiles[selectedFileIdx]?.name}
-                  oldCode={diffFiles[selectedFileIdx]?.oldContent || ''}
-                  newCode={diffFiles[selectedFileIdx]?.newContent || ''}
-                  language={diffFiles[selectedFileIdx]?.language}
-                  status={diffFiles[selectedFileIdx]?.status}
-                />
               )}
+
+              <div className="flex-1 min-h-0">
+                {comparing ? (
+                  <div className="h-full flex items-center justify-center font-mono text-xs text-text-faint">computing diff…</div>
+                ) : !fromRevId || !toRevId ? (
+                  <div className="h-full flex items-center justify-center p-6">
+                    <p className="max-w-xs text-xs leading-5 text-text-muted">
+                      Mark one snapshot as <span className="font-mono text-text-main">base</span> and another as{' '}
+                      <span className="font-mono text-accent">target</span> to see what changed between them.
+                    </p>
+                  </div>
+                ) : fromRevId === toRevId ? (
+                  <div className="h-full flex items-center justify-center p-6">
+                    <p className="max-w-xs text-xs leading-5 text-text-muted">
+                      Base and target are both v{fromRev?.version}. Pick two different snapshots to compare.
+                    </p>
+                  </div>
+                ) : diffFiles.length === 0 ? (
+                  <div className="h-full flex items-center justify-center p-6">
+                    <div className="max-w-xs text-xs leading-5">
+                      <p className="font-medium text-text-main flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-success" /> Identical
+                      </p>
+                      <p className="text-text-muted mt-1">
+                        Every file in v{fromRev?.version} and v{toRev?.version} has the same contents.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <DiffViewer
+                    fileName={diffFiles[selectedFileIdx]?.name}
+                    oldCode={diffFiles[selectedFileIdx]?.oldContent || ''}
+                    newCode={diffFiles[selectedFileIdx]?.newContent || ''}
+                    language={diffFiles[selectedFileIdx]?.language}
+                    status={diffFiles[selectedFileIdx]?.status}
+                  />
+                )}
+              </div>
             </div>
-          </div>
+          </section>
         </div>
       </div>
     </AppLayout>

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
-import { Code2, Lock } from 'lucide-react';
+import { useParams, useNavigate } from 'react-router-dom';
 import { authApi } from '../../services/authApi';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
+import AuthShell, { TextLink } from './AuthShell';
 
 export default function ResetPasswordPage() {
   const { token } = useParams();
@@ -37,58 +37,43 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen bg-bg-main flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-bg-card border border-border rounded-surface p-8 shadow-2xl space-y-6">
-        <div className="text-center space-y-2">
-          <Link to="/" className="inline-flex items-center space-x-2 text-accent font-bold text-xl">
-            <div className="w-9 h-9 rounded-lg bg-accent/20 border border-accent/40 flex items-center justify-center">
-              <Code2 className="w-5 h-5 text-accent" />
-            </div>
-            <span className="text-text-main">Collab<span className="text-accent">Code</span></span>
-          </Link>
-          <h2 className="text-xl font-bold text-text-main">Set new password</h2>
-          <p className="text-xs text-text-muted">Enter and confirm your new secure password</p>
+    <AuthShell
+      title="Choose a new password"
+      subtitle={success ? null : 'Use at least 8 characters. You will be signed out of other sessions.'}
+      footer={<TextLink to="/login">Back to sign in</TextLink>}
+    >
+      {success ? (
+        <div className="alert-success" role="status">
+          Password updated. Taking you to sign in…
         </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {error && <div className="alert-error" role="alert">{error}</div>}
 
-        {success ? (
-          <div className="p-4 rounded-surface bg-success/15 border border-success/30 text-xs text-success text-center">
-            Password updated successfully! Redirecting to login...
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {error && (
-              <div className="p-3 rounded-surface bg-error/15 border border-error/30 text-xs text-error">
-                {error}
-              </div>
-            )}
+          <Input
+            label="New password"
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            autoFocus
+          />
 
-            <Input
-              label="New password"
-              type="password"
-              icon={Lock}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              required
-              autoFocus
-            />
+          <Input
+            label="Confirm new password"
+            type="password"
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            required
+          />
 
-            <Input
-              label="Confirm new password"
-              type="password"
-              icon={Lock}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="••••••••"
-              required
-            />
-
-            <Button type="submit" variant="primary" loading={loading} className="w-full">
-              Update Password
-            </Button>
-          </form>
-        )}
-      </div>
-    </div>
+          <Button type="submit" variant="primary" loading={loading} className="w-full">
+            Update password
+          </Button>
+        </form>
+      )}
+    </AuthShell>
   );
 }

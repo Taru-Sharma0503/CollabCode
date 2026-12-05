@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Settings, Shield, Laptop, Trash2, CheckCircle2 } from 'lucide-react';
+import { Laptop, CheckCircle2 } from 'lucide-react';
 import { authApi } from '../../services/authApi';
 import AppLayout from '../../components/layout/AppLayout';
-import Card from '../../components/common/Card';
+import PageHeader from '../../components/layout/PageHeader';
+import SettingsSection from '../../components/layout/SettingsSection';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
 import { useToast } from '../../context/ToastContext';
@@ -69,105 +70,77 @@ export default function AccountSettingsPage() {
 
   return (
     <AppLayout>
-      <div className="max-w-3xl mx-auto space-y-8">
-        <div>
-          <h1 className="text-xl font-bold text-text-main flex items-center space-x-2">
-            <Settings className="w-5 h-5 text-accent" />
-            <span>Account Security & Sessions</span>
-          </h1>
-          <p className="text-xs text-text-muted">Manage your password credentials and active browser sessions</p>
-        </div>
+      <div className="max-w-4xl mx-auto">
+        <PageHeader title="Account" description="Password and the devices currently signed in to your account." />
 
-        {/* Change Password Card */}
-        <Card className="space-y-4">
-          <h2 className="text-base font-semibold text-text-main border-b border-border pb-2 flex items-center space-x-2">
-            <Shield className="w-4 h-4 text-accent" />
-            <span>Change Password</span>
-          </h2>
-
+        <SettingsSection id="password-h" title="Password" description="Use at least 8 characters. You'll need your current password to change it.">
           {passwordSuccess && (
-            <div className="p-3 bg-success/15 border border-success/30 rounded-surface text-xs text-success flex items-center space-x-2">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Password updated successfully!</span>
+            <div className="alert-success mb-5 flex items-center gap-2" role="status">
+              <CheckCircle2 className="w-4 h-4 text-success" />
+              Password updated.
             </div>
           )}
 
-          {passwordError && (
-            <div className="p-3 bg-error/15 border border-error/30 rounded-surface text-xs text-error">
-              {passwordError}
-            </div>
-          )}
+          {passwordError && <div className="alert-error mb-5" role="alert">{passwordError}</div>}
 
-          <form onSubmit={handlePasswordSubmit} className="space-y-4 max-w-md">
+          <form onSubmit={handlePasswordSubmit} className="space-y-5 max-w-md">
             <Input
-              label="Current Password"
+              label="Current password"
               type="password"
+              autoComplete="current-password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="••••••••"
               required
             />
-
             <Input
-              label="New Password (min 8 chars)"
+              label="New password"
+              hint="8 characters minimum"
               type="password"
+              autoComplete="new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="••••••••"
               required
             />
-
             <Input
-              label="Confirm New Password"
+              label="Confirm new password"
               type="password"
+              autoComplete="new-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="••••••••"
               required
             />
-
             <Button type="submit" variant="primary" loading={savingPassword}>
-              Update Password
+              Update password
             </Button>
           </form>
-        </Card>
+        </SettingsSection>
 
-        {/* Active Sessions Card */}
-        <Card className="space-y-4">
-          <h2 className="text-base font-semibold text-text-main border-b border-border pb-2 flex items-center space-x-2">
-            <Laptop className="w-4 h-4 text-accent" />
-            <span>Active Browser Sessions</span>
-          </h2>
-
+        <SettingsSection id="sessions-h" title="Sessions" description="Browsers signed in to your account. Revoke any you don't recognise.">
           {loadingSessions ? (
-            <p className="text-xs text-text-muted">Loading active sessions...</p>
+            <p className="font-mono text-xs text-text-faint">loading sessions…</p>
           ) : sessions.length === 0 ? (
-            <p className="text-xs text-text-muted">No active sessions found.</p>
+            <p className="text-[13px] text-text-muted">No active sessions found.</p>
           ) : (
-            <div className="divide-y divide-border/60">
+            <ul className="border-t border-border">
               {sessions.map((s) => (
-                <div key={s.id} className="py-3 flex items-center justify-between text-xs">
-                  <div className="space-y-1">
-                    <p className="font-semibold text-text-main">{s.deviceInfo || 'Web Browser'}</p>
-                    <p className="text-text-muted">
-                      Last active: {new Date(s.lastActiveAt).toLocaleString()}
-                    </p>
+                <li key={s.id} className="py-3 flex items-center justify-between gap-4 border-b border-border">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <Laptop className="w-4 h-4 mt-0.5 shrink-0 text-text-faint" strokeWidth={1.75} />
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-medium text-text-main truncate">{s.deviceInfo || 'Web browser'}</p>
+                      <p className="font-mono text-2xs text-text-faint">
+                        last active {new Date(s.lastActiveAt).toLocaleString()}
+                      </p>
+                    </div>
                   </div>
-
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => handleRevokeSession(s.id)}
-                    icon={Trash2}
-                    className="text-error hover:bg-error/10"
-                  >
+                  <Button size="sm" variant="danger" onClick={() => handleRevokeSession(s.id)}>
                     Revoke
                   </Button>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </Card>
+        </SettingsSection>
       </div>
     </AppLayout>
   );

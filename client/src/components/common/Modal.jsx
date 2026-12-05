@@ -19,18 +19,29 @@ export default function Modal({ isOpen, onClose, title, children, maxWidth = 'ma
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-      <div className={`w-full ${maxWidth} rounded-surface bg-bg-card border border-border shadow-2xl overflow-hidden`}>
-        <div className="flex items-center justify-between border-b border-border px-5 py-4">
-          <h3 className="text-base font-semibold text-text-main">{title}</h3>
+    <div
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 pt-[12vh] sm:pt-4 bg-[#0a0a09]/75"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={typeof title === 'string' ? title : undefined}
+        className={`w-full ${maxWidth} rounded-surface bg-bg-card border border-border-strong shadow-[0_24px_48px_-12px_rgba(0,0,0,0.6)] animate-fade-in`}
+      >
+        <div className="flex items-center justify-between px-5 pt-4 pb-3">
+          <h3 className="text-[15px] font-semibold text-text-main">{title}</h3>
           <button
             onClick={onClose}
-            className="rounded p-1 text-text-muted hover:bg-border-hover hover:text-text-main transition-colors"
+            aria-label="Close"
+            className="-mr-1.5 rounded-[3px] p-1 text-text-faint hover:bg-bg-raised hover:text-text-main transition-colors"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="px-5 pb-5">{children}</div>
       </div>
     </div>
   );

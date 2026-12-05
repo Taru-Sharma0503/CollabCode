@@ -1,59 +1,90 @@
-import React from 'react';
-import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Mail, User, Settings, PlusCircle } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { LayoutGrid, Inbox, User, SlidersHorizontal, Plus } from 'lucide-react';
 import { useInvitations } from '../../context/InvitationsContext';
 
-export default function Sidebar({ onNewWorkspace }) {
+export default function Sidebar({ onNewWorkspace, open = false, onClose }) {
   const { invitations } = useInvitations();
-  const navItems = [
-    { label: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
-    { label: 'Invitations', to: '/invitations', icon: Mail, badge: invitations.length },
-    { label: 'Profile', to: '/profile', icon: User },
-    { label: 'Settings', to: '/settings/account', icon: Settings }
+  const location = useLocation();
+
+  // Close the mobile drawer whenever the route changes
+  useEffect(() => {
+    onClose?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
+
+  const groups = [
+    {
+      label: 'Work',
+      items: [
+        { label: 'Workspaces', to: '/dashboard', icon: LayoutGrid },
+        { label: 'Invitations', to: '/invitations', icon: Inbox, badge: invitations.length }
+      ]
+    },
+    {
+      label: 'You',
+      items: [
+        { label: 'Profile', to: '/profile', icon: User },
+        { label: 'Account', to: '/settings/account', icon: SlidersHorizontal }
+      ]
+    }
   ];
 
   return (
-    <aside className="w-60 border-r border-border bg-bg-card flex flex-col justify-between p-3 select-none">
-      <div className="space-y-4">
-        {onNewWorkspace && (
-          <button
-            onClick={onNewWorkspace}
-            className="w-full flex items-center justify-center space-x-2 bg-accent hover:bg-accent-hover text-white text-sm font-medium py-2 px-3 rounded-surface transition-colors shadow-sm"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>New Workspace</span>
-          </button>
-        )}
-
-        <nav className="space-y-1">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) =>
-                `flex items-center space-x-3 px-3 py-2 rounded-surface text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'bg-accent/15 text-accent border border-accent/20'
-                    : 'text-text-muted hover:text-text-main hover:bg-border-hover/50'
-                }`
-              }
-            >
-              <item.icon className="w-4 h-4" />
-              <span className="flex-1">{item.label}</span>
-              {item.badge > 0 && (
-                <span className="min-w-[1.25rem] h-5 px-1.5 rounded-full bg-accent text-white text-[11px] font-semibold flex items-center justify-center">
-                  {item.badge}
-                </span>
-              )}
-            </NavLink>
+    <>
+      {open && (
+        <div className="fixed inset-0 top-12 z-30 bg-black/50 md:hidden" onClick={onClose} aria-hidden="true" />
+      )}
+      <aside
+        className={`fixed top-12 bottom-0 left-0 z-40 w-60 border-r border-border bg-bg-main flex flex-col select-none transition-transform duration-150 md:static md:z-auto md:w-52 md:translate-x-0 ${
+          open ? 'translate-x-0' : '-translate-x-full'
+        }`}
+        aria-label="Main navigation"
+      >
+        <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-6">
+          {groups.map((group) => (
+            <div key={group.label}>
+              <p className="label-mono px-2 mb-1.5">{group.label}</p>
+              <ul className="space-y-px">
+                {group.items.map((item) => (
+                  <li key={item.to}>
+                    <NavLink
+                      to={item.to}
+                      className={({ isActive }) =>
+                        `relative flex items-center gap-2.5 h-8 px-2 rounded-[3px] text-[13px] transition-colors ${
+                          isActive
+                            ? 'bg-bg-raised text-text-main font-medium before:absolute before:-left-3 before:top-1.5 before:bottom-1.5 before:w-[2px] before:bg-accent'
+                            : 'text-text-muted hover:text-text-main hover:bg-bg-card'
+                        }`
+                      }
+                    >
+                      <item.icon className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                      <span className="flex-1">{item.label}</span>
+                      {item.badge > 0 && (
+                        <span className="font-mono text-2xs text-accent tabular-nums" aria-label={`${item.badge} pending`}>
+                          {item.badge}
+                        </span>
+                      )}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
         </nav>
-      </div>
 
-      <div className="p-3 bg-bg-main/50 rounded-surface border border-border/60 text-xs text-text-muted">
-        <p className="font-semibold text-text-main mb-1">CollabCode Pro</p>
-        <p>Real-time Yjs CRDT collaboration & sandboxed execution engine.</p>
-      </div>
-    </aside>
+        {onNewWorkspace && (
+          <div className="p-3 border-t border-border">
+            <button
+              onClick={onNewWorkspace}
+              className="w-full flex items-center gap-2 h-8 px-2 rounded-[3px] text-[13px] text-text-muted hover:text-text-main hover:bg-bg-card transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span className="flex-1 text-left">New workspace</span>
+            </button>
+          </div>
+        )}
+      </aside>
+    </>
   );
 }

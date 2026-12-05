@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { UserPlus } from 'lucide-react';
+import Avatar from '../common/Avatar';
 import { useAuth } from '../../context/AuthContext';
 import { useInvitations } from '../../context/InvitationsContext';
 import Modal from '../common/Modal';
@@ -49,10 +49,8 @@ export default function InvitationPrompt({ onAccepted }) {
   return (
     <Modal isOpen onClose={handleClose} title="Workspace invitation">
       <div className="space-y-4">
-        <div className="flex items-start space-x-3">
-          <div className="w-10 h-10 shrink-0 rounded-full bg-accent/20 border border-accent/40 flex items-center justify-center">
-            <UserPlus className="w-5 h-5 text-accent" />
-          </div>
+        <div className="flex items-start gap-3">
+          <Avatar id={current.invitedBy?.id} name={inviterName} src={current.invitedBy?.avatarUrl} size="md" />
           <div className="space-y-1">
             <p className="text-sm text-text-main">
               <span className="font-semibold">{inviterName}</span> invited you to collaborate on{' '}
@@ -66,26 +64,26 @@ export default function InvitationPrompt({ onAccepted }) {
         </div>
 
         {error && (
-          <div className="p-2.5 bg-error/15 border border-error/30 rounded-surface text-xs text-error">{error}</div>
+          <div className="alert-error" role="alert">{error}</div>
         )}
 
         {popupQueue.length > 1 && (
-          <p className="text-xs text-text-muted">
-            {popupQueue.length - 1} more invitation{popupQueue.length > 2 ? 's' : ''} waiting.
+          <p className="font-mono text-2xs text-text-faint">
+            +{popupQueue.length - 1} more invitation{popupQueue.length > 2 ? 's' : ''} waiting.
           </p>
         )}
 
         <p className="text-xs text-text-muted">
-          Not ready to decide? Close this and you&apos;ll find it under <span className="font-semibold">Invitations</span> in
+          Not ready to decide? Close this and you&apos;ll find it under <span className="text-text-main">Invitations</span> in
           the sidebar.
         </p>
 
-        <div className="flex justify-end space-x-2 pt-1">
-          <Button variant="secondary" onClick={() => respond('decline')} loading={busy === 'decline'} disabled={!!busy}>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button variant="ghost" onClick={() => respond('decline')} loading={busy === 'decline'} disabled={!!busy}>
             Decline
           </Button>
           <Button variant="primary" onClick={() => respond('accept')} loading={busy === 'accept'} disabled={!!busy}>
-            Accept &amp; start collaborating
+            Accept and open
           </Button>
         </div>
       </div>

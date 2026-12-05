@@ -4,9 +4,9 @@ import { CheckCircle2, AlertTriangle, Info, X } from 'lucide-react';
 const ToastContext = createContext(null);
 
 const STYLES = {
-  success: { icon: CheckCircle2, className: 'border-success/40 text-success' },
-  error: { icon: AlertTriangle, className: 'border-error/40 text-error' },
-  info: { icon: Info, className: 'border-accent/40 text-accent' }
+  success: { icon: CheckCircle2, className: 'before:bg-success text-success' },
+  error: { icon: AlertTriangle, className: 'before:bg-error text-error' },
+  info: { icon: Info, className: 'before:bg-text-muted text-text-muted' }
 };
 
 /** In-app notifications that replace blocking window.alert() popups. */
@@ -42,7 +42,7 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={api}>
       {children}
       <div
-        className="fixed bottom-4 right-4 z-[60] flex flex-col items-end space-y-2 pointer-events-none"
+        className="fixed bottom-4 left-4 right-4 sm:left-auto z-[60] flex flex-col items-end space-y-2 pointer-events-none"
         role="status"
         aria-live="polite"
       >
@@ -51,13 +51,13 @@ export function ToastProvider({ children }) {
           return (
             <div
               key={t.id}
-              className={`pointer-events-auto flex items-start space-x-2 max-w-sm px-3.5 py-2.5 rounded-surface bg-bg-card border shadow-xl animate-fade-in ${className}`}
+              className={`relative pointer-events-auto flex items-start gap-2.5 w-full max-w-sm overflow-hidden pl-4 pr-3 py-2.5 rounded-surface bg-bg-raised border border-border-strong shadow-[0_12px_32px_-8px_rgba(0,0,0,0.6)] animate-fade-in before:absolute before:left-0 before:inset-y-0 before:w-[3px] ${className}`}
             >
               <Icon className="w-4 h-4 mt-0.5 shrink-0" />
-              <p className="text-sm text-text-main flex-1 break-words">{t.message}</p>
+              <p className="text-[13px] leading-5 text-text-main flex-1 break-words">{t.message}</p>
               <button
                 onClick={() => dismiss(t.id)}
-                className="text-text-muted hover:text-text-main shrink-0"
+                className="text-text-faint hover:text-text-main shrink-0 mt-0.5"
                 aria-label="Dismiss notification"
               >
                 <X className="w-3.5 h-3.5" />

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { DiffEditor } from '@monaco-editor/react';
 import * as Diff from 'diff';
-import { Columns, AlignJustify, FileCode } from 'lucide-react';
+import { Columns, AlignJustify } from 'lucide-react';
+import { defineCollabTheme, COLLAB_THEME } from '../Editor/theme';
 
 function detectLanguage(fileName = '') {
   const ext = fileName.split('.').pop()?.toLowerCase();
@@ -44,60 +45,35 @@ export default function DiffViewer({
   const additions = lineDiff.reduce((acc, part) => (part.added ? acc + (part.count || 0) : acc), 0);
   const deletions = lineDiff.reduce((acc, part) => (part.removed ? acc + (part.count || 0) : acc), 0);
 
-  const statusBadge =
-    status === 'added' ? (
-      <span className="px-1.5 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-400 font-bold border border-emerald-800">
-        ADDED
-      </span>
-    ) : status === 'deleted' ? (
-      <span className="px-1.5 py-0.5 rounded text-[10px] bg-rose-950 text-rose-400 font-bold border border-rose-800">
-        DELETED
-      </span>
-    ) : (
-      <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-950 text-amber-400 font-bold border border-amber-800">
-        MODIFIED
-      </span>
-    );
+  const statusLabel = status === 'added' ? 'added' : status === 'deleted' ? 'deleted' : 'modified';
+  const statusColor = status === 'added' ? 'text-success' : status === 'deleted' ? 'text-error' : 'text-warning';
+
+  const viewBtn = (mode) =>
+    `h-6 px-2 rounded-[2px] inline-flex items-center gap-1.5 text-[11px] transition-colors ${
+      viewMode === mode ? 'bg-bg-raised text-text-main' : 'text-text-faint hover:text-text-main'
+    }`;
 
   return (
-    <div className="flex flex-col h-full bg-bg-editor font-mono text-xs overflow-hidden border border-border rounded-surface">
-      {/* Header Toolbar */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-bg-card text-text-muted select-none">
-        <div className="flex items-center space-x-2">
-          <FileCode className="w-4 h-4 text-accent" />
-          <span className="font-semibold text-text-main text-xs">{fileName}</span>
-          {statusBadge}
-          <div className="flex items-center space-x-1.5 text-[11px] font-sans pl-2 border-l border-border">
-            <span className="text-emerald-400 font-semibold">+{additions}</span>
-            <span className="text-rose-400 font-semibold">-{deletions}</span>
-          </div>
+    <div className="flex flex-col h-full bg-bg-editor font-mono text-xs overflow-hidden">
+      <div className="flex items-center justify-between gap-3 h-10 px-3 border-b border-border bg-bg-card text-text-muted select-none">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="text-text-main text-xs truncate">{fileName}</span>
+          <span className={`text-2xs ${statusColor}`}>{statusLabel}</span>
+          <span className="text-2xs tabular-nums">
+            <span className="text-success">+{additions}</span> <span className="text-error">−{deletions}</span>
+          </span>
         </div>
 
-        <div className="flex items-center space-x-1 font-sans">
-          <button
-            onClick={() => setViewMode('split')}
-            className={`px-2 py-1 rounded flex items-center space-x-1 text-xs transition-colors ${
-              viewMode === 'split' ? 'bg-accent/20 text-accent font-semibold border border-accent/40' : 'hover:text-text-main text-text-muted'
-            }`}
-            title="Side-by-side view"
-          >
-            <Columns className="w-3.5 h-3.5" />
-            <span>Split</span>
+        <div className="flex items-center p-0.5 rounded-[3px] border border-border bg-bg-main font-sans" role="tablist" aria-label="Diff layout">
+          <button role="tab" aria-selected={viewMode === 'split'} onClick={() => setViewMode('split')} className={viewBtn('split')} title="Side-by-side view">
+            <Columns className="w-3.5 h-3.5" /> Split
           </button>
-          <button
-            onClick={() => setViewMode('unified')}
-            className={`px-2 py-1 rounded flex items-center space-x-1 text-xs transition-colors ${
-              viewMode === 'unified' ? 'bg-accent/20 text-accent font-semibold border border-accent/40' : 'hover:text-text-main text-text-muted'
-            }`}
-            title="Inline unified view"
-          >
-            <AlignJustify className="w-3.5 h-3.5" />
-            <span>Unified</span>
+          <button role="tab" aria-selected={viewMode === 'unified'} onClick={() => setViewMode('unified')} className={viewBtn('unified')} title="Inline unified view">
+            <AlignJustify className="w-3.5 h-3.5" /> Unified
           </button>
         </div>
       </div>
 
-      {/* Monaco DiffEditor */}
       <div className="flex-1 overflow-hidden relative">
         <DiffEditor
           key={`${fileName}-${viewMode}`}
@@ -105,13 +81,15 @@ export default function DiffViewer({
           original={oldCode}
           modified={newCode}
           language={language || detectLanguage(fileName)}
-          theme="vs-dark"
+          theme={COLLAB_THEME}
+          beforeMount={defineCollabTheme}
           options={{
             readOnly: true,
             renderSideBySide: viewMode === 'split',
-            minimap: { enabled: true },
+            minimap: { enabled: false },
             fontSize: 13,
-            fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+            lineHeight: 20,
+            fontFamily: "'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace",
             scrollBeyondLastLine: false,
             automaticLayout: true,
             wordWrap: 'on',

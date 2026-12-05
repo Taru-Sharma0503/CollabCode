@@ -6,7 +6,6 @@ import {
   FileText,
   FilePlus,
   FolderPlus,
-  MoreVertical,
   Trash2,
   Copy,
   Edit2,
@@ -47,15 +46,25 @@ export default function FileExplorer({
     });
   };
 
+  const EXT_COLORS = {
+    js: '#E0A85C', jsx: '#E0A85C', mjs: '#E0A85C', cjs: '#E0A85C',
+    ts: '#7FB2E5', tsx: '#7FB2E5',
+    html: '#E5806F', css: '#C59BE0', json: '#A7B86A',
+    py: '#7FB2E5', md: '#9C998E'
+  };
+
   const getFileIcon = (fileName, isFolder, isOpen) => {
     if (isFolder) {
-      return isOpen ? <FolderOpen className="w-4 h-4 text-accent" /> : <Folder className="w-4 h-4 text-accent" />;
+      return isOpen
+        ? <FolderOpen className="w-3.5 h-3.5 shrink-0 text-text-muted" strokeWidth={1.75} />
+        : <Folder className="w-3.5 h-3.5 shrink-0 text-text-muted" strokeWidth={1.75} />;
     }
     const ext = fileName.split('.').pop()?.toLowerCase();
-    if (['js', 'jsx', 'ts', 'tsx', 'html', 'css', 'json'].includes(ext)) {
-      return <FileCode className="w-4 h-4 text-emerald-400" />;
+    const color = EXT_COLORS[ext];
+    if (color) {
+      return <FileCode className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} style={{ color }} />;
     }
-    return <FileText className="w-4 h-4 text-text-muted" />;
+    return <FileText className="w-3.5 h-3.5 shrink-0 text-text-faint" strokeWidth={1.75} />;
   };
 
   const handleCreateSubmit = (e) => {
@@ -112,24 +121,35 @@ export default function FileExplorer({
               if (isFolder) toggleFolder(item.id);
               else onSelectFile(item);
             }}
-            className={`group relative flex items-center justify-between px-2 py-1.5 text-xs rounded-md cursor-pointer transition-colors ${
+            role="treeitem"
+            aria-selected={isActive}
+            aria-expanded={isFolder ? isOpen : undefined}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                if (isFolder) toggleFolder(item.id);
+                else onSelectFile(item);
+              }
+            }}
+            className={`group relative flex items-center justify-between h-[26px] pr-1 font-mono text-[12px] cursor-pointer focus:outline-none focus-visible:bg-bg-raised ${
               isActive
-                ? 'bg-accent/20 text-white font-medium'
-                : 'text-text-muted hover:text-text-main hover:bg-border-hover/50'
+                ? 'bg-bg-raised text-text-main before:absolute before:left-0 before:inset-y-0 before:w-[2px] before:bg-accent'
+                : 'text-text-muted hover:text-text-main hover:bg-bg-raised/60'
             }`}
-            style={{ paddingLeft: `${depth * 14 + 8}px` }}
+            style={{ paddingLeft: `${depth * 12 + 8}px` }}
           >
-            <div className="flex items-center space-x-1.5 truncate">
+            <div className="flex items-center gap-1.5 truncate">
               {isFolder ? (
-                isOpen ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                isOpen ? <ChevronDown className="w-3 h-3 shrink-0 text-text-faint" /> : <ChevronRight className="w-3 h-3 shrink-0 text-text-faint" />
               ) : (
-                <span className="w-3.5 shrink-0" />
+                <span className="w-3 shrink-0" />
               )}
               {getFileIcon(item.name, isFolder, isOpen)}
               <span className="truncate">{item.name}</span>
             </div>
 
-            <div className="opacity-0 group-hover:opacity-100 flex items-center space-x-1">
+            <div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center bg-inherit">
               {isFolder && (
                 <>
                   <button
@@ -140,7 +160,7 @@ export default function FileExplorer({
                       setModalType('create_file');
                     }}
                     title="New file in folder"
-                    className="p-1 hover:text-text-main"
+                    className="p-1 rounded-[2px] text-text-faint hover:text-text-main hover:bg-bg-main"
                   >
                     <FilePlus className="w-3 h-3" />
                   </button>
@@ -152,7 +172,7 @@ export default function FileExplorer({
                       setModalType('create_folder');
                     }}
                     title="New folder in folder"
-                    className="p-1 hover:text-text-main"
+                    className="p-1 rounded-[2px] text-text-faint hover:text-text-main hover:bg-bg-main"
                   >
                     <FolderPlus className="w-3 h-3" />
                   </button>
@@ -166,7 +186,7 @@ export default function FileExplorer({
                   setModalType('rename');
                 }}
                 title="Rename"
-                className="p-1 hover:text-text-main"
+                className="p-1 rounded-[2px] text-text-faint hover:text-text-main hover:bg-bg-main"
               >
                 <Edit2 className="w-3 h-3" />
               </button>
@@ -177,7 +197,7 @@ export default function FileExplorer({
                     onDuplicateFile(item.id, makeCopyName(item.name));
                   }}
                   title="Duplicate"
-                  className="p-1 hover:text-text-main"
+                  className="p-1 rounded-[2px] text-text-faint hover:text-text-main hover:bg-bg-main"
                 >
                   <Copy className="w-3 h-3" />
                 </button>
@@ -190,7 +210,7 @@ export default function FileExplorer({
                   }
                 }}
                 title="Delete"
-                className="p-1 hover:text-error"
+                className="p-1 rounded-[2px] text-text-faint hover:text-error hover:bg-bg-main"
               >
                 <Trash2 className="w-3 h-3" />
               </button>
@@ -205,9 +225,9 @@ export default function FileExplorer({
 
   return (
     <div className="h-full flex flex-col bg-bg-card border-r border-border text-text-main">
-      <div className="flex items-center justify-between px-3 py-2 border-b border-border text-xs uppercase font-semibold text-text-muted">
-        <span>Files</span>
-        <div className="flex items-center space-x-1">
+      <div className="flex items-center justify-between h-9 pl-3 pr-1.5 border-b border-border">
+        <span className="label-mono">Explorer</span>
+        <div className="flex items-center">
           <button
             onClick={() => {
               setTargetItem(null);
@@ -215,9 +235,9 @@ export default function FileExplorer({
               setModalType('create_file');
             }}
             title="New File"
-            className="p-1 rounded hover:bg-border-hover hover:text-text-main transition-colors"
+            className="p-1.5 rounded-[3px] text-text-faint hover:bg-bg-raised hover:text-text-main transition-colors"
           >
-            <FilePlus className="w-4 h-4" />
+            <FilePlus className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => {
@@ -226,17 +246,17 @@ export default function FileExplorer({
               setModalType('create_folder');
             }}
             title="New Folder"
-            className="p-1 rounded hover:bg-border-hover hover:text-text-main transition-colors"
+            className="p-1.5 rounded-[3px] text-text-faint hover:bg-bg-raised hover:text-text-main transition-colors"
           >
-            <FolderPlus className="w-4 h-4" />
+            <FolderPlus className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+      <div className="flex-1 overflow-y-auto py-1.5" role="tree" aria-label="Files">
         {files.length === 0 ? (
-          <div className="p-4 text-center text-xs text-text-muted">
-            No files yet. Click the + icon above to create one.
+          <div className="px-4 py-6 text-xs leading-5 text-text-muted">
+            This workspace is empty. Use the new-file button above to add the first file.
           </div>
         ) : (
           renderTree(null, 0)
@@ -263,7 +283,7 @@ export default function FileExplorer({
           />
           <div className="flex justify-end space-x-2">
             <Button variant="secondary" onClick={() => setModalType(null)}>Cancel</Button>
-            <Button type="submit" variant="primary">Confirm</Button>
+            <Button type="submit" variant="primary">{modalType === 'rename' ? 'Rename' : 'Create'}</Button>
           </div>
         </form>
       </Modal>

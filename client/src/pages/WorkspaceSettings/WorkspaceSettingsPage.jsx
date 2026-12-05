@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Settings, ArrowLeft, Trash2, Shield, UserX } from 'lucide-react';
+import { ArrowLeft, Trash2, UserX } from 'lucide-react';
 import { workspaceApi } from '../../services/workspaceApi';
 import AppLayout from '../../components/layout/AppLayout';
-import Card from '../../components/common/Card';
+import PageHeader from '../../components/layout/PageHeader';
+import SettingsSection from '../../components/layout/SettingsSection';
+import Avatar from '../../components/common/Avatar';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
 import { useToast } from '../../context/ToastContext';
@@ -97,109 +99,90 @@ export default function WorkspaceSettingsPage() {
 
   return (
     <AppLayout>
-      <div className="max-w-4xl mx-auto space-y-8">
-        <div className="flex items-center space-x-3">
-          <Link to={`/workspaces/${workspaceId}`}>
-            <Button variant="secondary" size="sm" icon={ArrowLeft}>
-              Back to Overview
-            </Button>
-          </Link>
-          <h1 className="text-xl font-bold text-text-main flex items-center space-x-2">
-            <Settings className="w-5 h-5 text-accent" />
-            <span>Workspace Settings</span>
-          </h1>
-        </div>
+      <div className="max-w-4xl mx-auto">
+        <PageHeader
+          trail={[
+            { label: 'workspaces', to: '/dashboard' },
+            { label: workspace.name, to: `/workspaces/${workspaceId}` },
+            { label: 'settings' }
+          ]}
+          title="Workspace settings"
+          actions={
+            <Link to={`/workspaces/${workspaceId}`}>
+              <Button variant="secondary" icon={ArrowLeft}>
+                Overview
+              </Button>
+            </Link>
+          }
+        />
 
-        {/* General Settings */}
-        <Card className="space-y-4">
-          <h2 className="text-base font-semibold text-text-main border-b border-border pb-2">
-            General Information
-          </h2>
-          <form onSubmit={handleUpdate} className="space-y-4 max-w-lg">
-            <Input
-              label="Workspace Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-            <Input
-              label="Description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
+        <SettingsSection id="general-h" title="General" description="Shown on the workspace page and in everyone's workspace list.">
+          <form onSubmit={handleUpdate} className="space-y-5 max-w-md">
+            <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} required />
+            <Input label="Description" hint="optional" value={description} onChange={(e) => setDescription(e.target.value)} />
             <Button type="submit" variant="primary" loading={saving}>
-              Save Changes
+              Save changes
             </Button>
           </form>
-        </Card>
+        </SettingsSection>
 
-        {/* Member Management */}
-        <Card className="space-y-4">
-          <h2 className="text-base font-semibold text-text-main border-b border-border pb-2 flex items-center space-x-2">
-            <Shield className="w-4 h-4 text-accent" />
-            <span>Manage Members & Roles</span>
-          </h2>
-          <div className="divide-y divide-border/60">
+        <SettingsSection
+          id="members-h"
+          title="Members & roles"
+          description="Admins can manage files and members. The owner's role can't be changed here."
+        >
+          <ul className="border-t border-border">
             {members.map((m) => (
-              <div key={m.id} className="py-3 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-semibold text-text-main">{m.user?.name}</p>
-                  <p className="text-xs text-text-muted">{m.user?.email}</p>
+              <li key={m.id} className="py-3 flex items-center justify-between gap-3 border-b border-border">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar id={m.user?.id || m.userId} name={m.user?.name} src={m.user?.avatarUrl} size="md" />
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-medium text-text-main truncate">{m.user?.name}</p>
+                    <p className="font-mono text-2xs text-text-faint truncate">{m.user?.email}</p>
+                  </div>
                 </div>
-                <div className="flex items-center space-x-3">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {m.role === 'owner' ? (
-                    <span className="text-xs px-2.5 py-1 rounded bg-border text-accent font-semibold uppercase">
-                      Owner
-                    </span>
+                    <span className="tag">owner</span>
                   ) : (
                     <>
                       <select
                         value={m.role}
                         onChange={(e) => handleRoleChange(m.userId, e.target.value)}
-                        className="rounded bg-bg-editor border border-border px-2.5 py-1 text-xs text-text-main focus:outline-none focus:border-accent"
+                        aria-label={`Role for ${m.user?.name}`}
+                        className="h-7 rounded-[3px] bg-bg-editor border border-border pl-2 text-xs text-text-main hover:border-border-strong focus:outline-none focus:border-accent"
                       >
                         <option value="member">Member</option>
                         <option value="admin">Admin</option>
                       </select>
                       <button
                         onClick={() => handleRemoveMember(m.userId)}
-                        className="p-1 text-text-muted hover:text-error"
-                        title="Remove member"
+                        className="p-1.5 rounded-[3px] text-text-faint hover:text-error hover:bg-bg-raised transition-colors"
+                        title={`Remove ${m.user?.name}`}
+                        aria-label={`Remove ${m.user?.name}`}
                       >
                         <UserX className="w-4 h-4" />
                       </button>
                     </>
                   )}
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
-        </Card>
+          </ul>
+        </SettingsSection>
 
-        {/* Danger Zone */}
         {workspace.role === 'owner' && (
-          <Card className="border-error/40 bg-error/5 space-y-4">
-            <div className="border-b border-error/20 pb-2">
-              <h2 className="text-base font-semibold text-error">Danger Zone</h2>
-              <p className="text-xs text-text-muted">Destructive actions cannot be undone.</p>
-            </div>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-semibold text-text-main">Delete this workspace</p>
-                <p className="text-xs text-text-muted">
-                  Permanently delete this workspace, files, revisions, comments, and executions.
-                </p>
-              </div>
-              <Button
-                variant="danger"
-                onClick={handleDeleteWorkspace}
-                loading={deleting}
-                icon={Trash2}
-              >
-                Delete Workspace
+          <SettingsSection id="danger-h" title="Delete workspace" tone="danger" description="This cannot be undone.">
+            <div className="rounded-surface border border-error/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <p className="text-[13px] leading-5 text-text-muted max-w-sm">
+                Permanently removes <span className="text-text-main font-medium">{workspace.name}</span> with all of its
+                files, revisions, comments and run history.
+              </p>
+              <Button variant="danger" onClick={handleDeleteWorkspace} loading={deleting} icon={Trash2}>
+                Delete workspace
               </Button>
             </div>
-          </Card>
+          </SettingsSection>
         )}
       </div>
     </AppLayout>

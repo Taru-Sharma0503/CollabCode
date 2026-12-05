@@ -1,15 +1,20 @@
 :root {
-  --color-bg-main: #101827;
-  --color-bg-card: #182438;
-  --color-bg-editor: #0B1220;
-  --color-border: #334155;
-  --color-border-hover: #26364D;
-  --color-text-main: #F1F5F9;
-  --color-text-muted: #94A3B8;
-  --color-accent: #6C8CFF;
-  --color-accent-hover: #5A78EA;
-  --color-success: #34D399;
-  --color-warning: #FBBF24;
-  --color-error: #F87171;
-  --radius-surface: 10px;
+  --color-bg-main: #131311;
+  --color-bg-card: #1A1A17;
+  --color-bg-raised: #22221E;
+  --color-bg-editor: #0F0F0D;
+  --color-border: #2C2B27;
+  --color-border-strong: #3D3C36;
+  --color-text-main: #ECE9E1;
+  --color-text-muted: #9C998E;
+  --color-text-faint: #6B6960;
+  --color-accent: #EBB13D;
+  --color-accent-hover: #F5C25C;
+  --color-accent-ink: #1A1405;
+  --color-success: #7BC47F;
+  --color-warning: #E8894A;
+  --color-error: #E5655B;
+  --radius-surface: 4px;
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }

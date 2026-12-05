@@ -2,25 +2,10 @@ import React, { useRef, useEffect } from 'react';
 import Editor from '@monaco-editor/react';
 import { MonacoBinding } from 'y-monaco';
 
-const COLLAB_COLORS = [
-  '#6C8CFF', // Blue
-  '#34D399', // Emerald
-  '#FBBF24', // Amber
-  '#F87171', // Rose
-  '#A78BFA', // Purple
-  '#F472B6', // Pink
-  '#38BDF8', // Sky
-  '#FB923C'  // Orange
-];
+import { getCollaboratorColor, COLLAB_INK } from '../../utils/collabColors';
+import { defineCollabTheme, COLLAB_THEME } from './theme';
 
-export function getCollaboratorColor(userId = '') {
-  let hash = 0;
-  for (let i = 0; i < userId.length; i++) {
-    hash = (hash << 5) - hash + userId.charCodeAt(i);
-    hash |= 0;
-  }
-  return COLLAB_COLORS[Math.abs(hash) % COLLAB_COLORS.length];
-}
+export { getCollaboratorColor };
 
 // Collaborator names/avatars are user-controlled and are injected via innerHTML below,
 // so they must be escaped to prevent script injection into other users' editors.
@@ -83,14 +68,14 @@ class RemoteCursorWidget {
 
     const typingHtml = isTyping
       ? `<span style="display: inline-flex; align-items: center; gap: 2px; margin-left: 2px;">
-           <span style="display: inline-block; width: 4px; height: 4px; border-radius: 50%; background: #ffffff; animation: pulse 0.8s infinite alternate;"></span>
+           <span style="display: inline-block; width: 4px; height: 4px; border-radius: 50%; background: ${COLLAB_INK}; animation: pulse 0.8s infinite alternate;"></span>
            <span style="font-size: 9px; opacity: 0.95;">typing...</span>
          </span>`
       : '';
 
     this.domNode.innerHTML = `
       <div style="position: absolute; left: 0; top: 0; width: 2px; height: 18px; background-color: ${this.color}; box-shadow: 0 0 5px ${this.color}; pointer-events: none;"></div>
-      <div style="position: absolute; left: 0; bottom: 100%; margin-bottom: 2px; display: inline-flex; align-items: center; gap: 4px; padding: 1.5px 6px; border-radius: 4px; background-color: ${this.color}; color: #ffffff; font-size: 10px; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; font-weight: 600; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,0.4); pointer-events: none; transition: all 0.15s ease;">
+      <div style="position: absolute; left: 0; bottom: 100%; margin-bottom: 2px; display: inline-flex; align-items: center; gap: 4px; padding: 1px 5px; border-radius: 2px 2px 2px 0; background-color: ${this.color}; color: ${COLLAB_INK}; font-size: 10px; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-weight: 500; white-space: nowrap; pointer-events: none; transition: all 0.15s ease;">
         ${avatarHtml}
         <span>${safeName}</span>
         ${typingHtml}
@@ -134,27 +119,7 @@ export default function CollaborativeMonacoEditor({
     editorRef.current = editor;
     monacoRef.current = monaco;
 
-    // Define custom dark theme matching CollabCode design system
-    monaco.editor.defineTheme('collabcode-dark', {
-      base: 'vs-dark',
-      inherit: true,
-      rules: [
-        { token: 'comment', foreground: '6272A4', fontStyle: 'italic' },
-        { token: 'keyword', foreground: '6C8CFF' },
-        { token: 'string', foreground: '34D399' },
-        { token: 'number', foreground: 'FBBF24' }
-      ],
-      colors: {
-        'editor.background': '#0B1220',
-        'editor.foreground': '#F1F5F9',
-        'editor.lineHighlightBackground': '#18243850',
-        'editorCursor.foreground': '#6C8CFF',
-        'editorWhitespace.foreground': '#26364D',
-        'editorIndentGuide.background': '#182438',
-        'editorIndentGuide.activeBackground': '#26364D'
-      }
-    });
-
+    defineCollabTheme(monaco);
     monaco.editor.setTheme('collabcode-dark');
 
     // Track cursor changes and typing events for presence broadcast
@@ -340,11 +305,15 @@ export default function CollaborativeMonacoEditor({
         path={activeFile ? `file://${activeFile.id}/${activeFile.name}` : undefined}
         height="100%"
         language={activeFile?.language || 'javascript'}
-        theme="vs-dark"
+        theme={COLLAB_THEME}
+        beforeMount={defineCollabTheme}
         options={{
           fontSize: 14,
-          fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-          minimap: { enabled: true },
+          fontFamily: "'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace",
+          lineHeight: 21,
+          padding: { top: 12 },
+          renderLineHighlight: 'line',
+          minimap: { enabled: typeof window === 'undefined' || window.innerWidth >= 768 },
           scrollBeyondLastLine: false,
           smoothScrolling: true,
           cursorBlinking: 'smooth',

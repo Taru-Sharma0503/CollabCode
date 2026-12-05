@@ -1,23 +1,37 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
-import { FileQuestion } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import Logo from '../components/common/Logo';
 import Button from '../components/common/Button';
 
 export default function NotFoundPage() {
+  const { pathname } = useLocation();
   return (
-    <div className="min-h-screen bg-bg-main flex items-center justify-center p-4 text-center">
-      <div className="max-w-md w-full bg-bg-card border border-border rounded-surface p-8 space-y-4 shadow-xl">
-        <div className="w-12 h-12 rounded-full bg-accent/20 border border-accent/40 flex items-center justify-center mx-auto text-accent">
-          <FileQuestion className="w-6 h-6" />
+    <div className="min-h-screen bg-bg-main flex flex-col">
+      <header className="h-14 px-5 sm:px-8 flex items-center border-b border-border">
+        <Logo />
+      </header>
+      <main className="flex-1 flex justify-center px-5 sm:px-8">
+        <div className="w-full max-w-md pt-[14vh]">
+          <p className="font-mono text-xs text-text-faint">
+            <span className="text-error">404</span> · no route matches{' '}
+            <span className="text-text-muted break-all">{pathname}</span>
+          </p>
+          <h1 className="mt-4 text-[1.6rem] leading-tight font-semibold tracking-[-0.015em] text-text-main">
+            This page doesn&apos;t exist
+          </h1>
+          <p className="mt-2 text-sm leading-6 text-text-muted">
+            The page or workspace you were looking for was moved, deleted, or never existed.
+          </p>
+          <div className="mt-8 flex items-center gap-4">
+            <Link to="/dashboard">
+              <Button variant="primary">Go to workspaces</Button>
+            </Link>
+            <Link to="/" className="text-sm text-text-muted hover:text-text-main transition-colors">
+              Home
+            </Link>
+          </div>
         </div>
-        <h1 className="text-xl font-bold text-text-main">Page Not Found</h1>
-        <p className="text-xs text-text-muted leading-relaxed">
-          The page or workspace route you are looking for does not exist or has been removed.
-        </p>
-        <Link to="/dashboard">
-          <Button variant="primary">Return to Dashboard</Button>
-        </Link>
-      </div>
+      </main>
     </div>
   );
 }

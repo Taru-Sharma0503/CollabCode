@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { Play, Settings, History, Users, Mail, UserPlus, Clock, ArrowRight, Shield, LogOut } from 'lucide-react';
+import { Play, Settings, UserPlus, ArrowRight, LogOut } from 'lucide-react';
 import { workspaceApi } from '../../services/workspaceApi';
 import { getSocket } from '../../collaboration/socket';
 import { SOCKET_EVENTS } from '../../../../shared/contracts/socketEvents';
 import { revisionApi } from '../../services/revisionApi';
 import AppLayout from '../../components/layout/AppLayout';
-import Card from '../../components/common/Card';
+import PageHeader from '../../components/layout/PageHeader';
+import Avatar from '../../components/common/Avatar';
 import Button from '../../components/common/Button';
 import Input from '../../components/common/Input';
 import Modal from '../../components/common/Modal';
@@ -121,8 +122,8 @@ export default function WorkspaceOverviewPage() {
   if (loading) {
     return (
       <AppLayout>
-        <div className="max-w-5xl mx-auto py-12 text-center text-text-muted">
-          Loading workspace details...
+        <div className="max-w-5xl mx-auto font-mono text-xs text-text-faint" aria-busy="true">
+          loading workspace…
         </div>
       </AppLayout>
     );
@@ -131,10 +132,12 @@ export default function WorkspaceOverviewPage() {
   if (!workspace) {
     return (
       <AppLayout>
-        <div className="max-w-md mx-auto py-12 text-center space-y-4">
-          <p className="text-error font-medium">Workspace not found or unauthorized.</p>
+        <div className="max-w-md space-y-4">
+          <p className="font-mono text-xs text-text-faint">404 · workspace</p>
+          <h1 className="text-xl font-semibold text-text-main">This workspace isn&apos;t available</h1>
+          <p className="text-sm text-text-muted">It may have been deleted, or you are no longer a member.</p>
           <Link to="/dashboard">
-            <Button variant="secondary">Back to Dashboard</Button>
+            <Button variant="secondary">Back to workspaces</Button>
           </Link>
         </div>
       </AppLayout>
@@ -145,110 +148,101 @@ export default function WorkspaceOverviewPage() {
 
   return (
     <AppLayout>
-      <div className="max-w-5xl mx-auto space-y-8">
-        {/* Workspace Hero */}
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 p-6 rounded-surface bg-bg-card border border-border">
-          <div className="space-y-1">
-            <div className="flex items-center space-x-2">
-              <h1 className="text-2xl font-bold text-text-main">{workspace.name}</h1>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-border text-text-muted capitalize">
-                {workspace.role}
-              </span>
-            </div>
-            <p className="text-sm text-text-muted">{workspace.description || 'Collaborative coding workspace.'}</p>
-          </div>
-
-          <div className="flex items-center space-x-3">
-            {workspace.role !== 'owner' && (
-              <Button variant="secondary" icon={LogOut} onClick={() => setLeaveModalOpen(true)}>
-                Leave
-              </Button>
-            )}
-            {isOwnerOrAdmin && (
-              <Link to={`/workspaces/${workspaceId}/settings`}>
-                <Button variant="secondary" icon={Settings}>
-                  Settings
+      <div className="max-w-5xl mx-auto">
+        <PageHeader
+          trail={[{ label: 'workspaces', to: '/dashboard' }, { label: workspace.name }]}
+          title={workspace.name}
+          meta={<span className="tag">{workspace.role}</span>}
+          description={workspace.description || 'No description yet.'}
+          actions={
+            <>
+              {workspace.role !== 'owner' && (
+                <Button variant="ghost" icon={LogOut} onClick={() => setLeaveModalOpen(true)}>
+                  Leave
+                </Button>
+              )}
+              {isOwnerOrAdmin && (
+                <Link to={`/workspaces/${workspaceId}/settings`}>
+                  <Button variant="secondary" icon={Settings}>
+                    Settings
+                  </Button>
+                </Link>
+              )}
+              <Link to={`/workspaces/${workspaceId}/editor`}>
+                <Button variant="primary" icon={Play}>
+                  Open editor
                 </Button>
               </Link>
-            )}
-            <Link to={`/workspaces/${workspaceId}/editor`}>
-              <Button variant="primary" icon={Play} className="px-5 shadow-lg shadow-accent/20">
-                Open Editor
-              </Button>
-            </Link>
-          </div>
-        </div>
+            </>
+          }
+        />
 
-        {/* Content Columns */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {/* Members Panel */}
-          <div className="md:col-span-2 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-text-main flex items-center space-x-2">
-                <Users className="w-4 h-4 text-accent" />
-                <span>Team Members ({members.length})</span>
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_18rem] gap-x-12 gap-y-10 mt-8">
+          {/* Members */}
+          <section aria-labelledby="members-h">
+            <div className="flex items-center justify-between mb-2">
+              <h2 id="members-h" className="text-sm font-semibold text-text-main">
+                Members <span className="ml-1 font-mono text-xs font-normal text-text-faint">{members.length}</span>
               </h2>
               {isOwnerOrAdmin && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={UserPlus}
-                  onClick={() => setInviteModalOpen(true)}
-                >
-                  Invite Member
+                <Button size="sm" variant="secondary" icon={UserPlus} onClick={() => setInviteModalOpen(true)}>
+                  Invite
                 </Button>
               )}
             </div>
 
-            <Card className="divide-y divide-border/60 p-0 overflow-hidden">
+            <ul className="border-t border-border">
               {members.map((m) => (
-                <div key={m.id} className="p-4 flex items-center justify-between hover:bg-bg-editor/50 transition-colors">
-                  <div className="flex items-center space-x-3">
-                    <div className="w-8 h-8 rounded-full bg-accent/20 border border-accent/40 flex items-center justify-center font-bold text-xs text-accent">
-                      {m.user?.name ? m.user.name.charAt(0).toUpperCase() : 'U'}
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-text-main">{m.user?.name || 'Collaborator'}</p>
-                      <p className="text-xs text-text-muted">{m.user?.email}</p>
+                <li key={m.id} className="flex items-center justify-between gap-3 py-3 border-b border-border">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar id={m.user?.id || m.userId} name={m.user?.name || 'Collaborator'} src={m.user?.avatarUrl} size="md" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-text-main truncate">{m.user?.name || 'Collaborator'}</p>
+                      <p className="font-mono text-2xs text-text-faint truncate">{m.user?.email}</p>
                     </div>
                   </div>
-
-                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-border text-text-muted capitalize">
-                    {m.role}
-                  </span>
-                </div>
+                  <span className="tag shrink-0">{m.role}</span>
+                </li>
               ))}
-            </Card>
-          </div>
+            </ul>
+          </section>
 
-          {/* Quick Stats and Revisions */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-text-main flex items-center space-x-2">
-                <History className="w-4 h-4 text-emerald-400" />
-                <span>Recent Revisions</span>
-              </h2>
-              <Link to={`/workspaces/${workspaceId}/history`} className="text-xs text-accent hover:underline">
-                View all
+          {/* Revisions as a compact timeline */}
+          <section aria-labelledby="revisions-h">
+            <div className="flex items-center justify-between mb-2">
+              <h2 id="revisions-h" className="text-sm font-semibold text-text-main">Recent revisions</h2>
+              <Link
+                to={`/workspaces/${workspaceId}/history`}
+                className="inline-flex items-center gap-1 text-xs text-text-muted hover:text-text-main transition-colors"
+              >
+                History <ArrowRight className="w-3 h-3" />
               </Link>
             </div>
 
-            <Card className="space-y-3">
-              {revisions.length === 0 ? (
-                <p className="text-xs text-text-muted py-2">No snapshot revisions recorded yet.</p>
-              ) : (
-                revisions.map((rev) => (
-                  <div key={rev.id} className="border-b border-border/60 pb-2.5 last:border-0 last:pb-0 space-y-1">
-                    <p className="text-xs font-medium text-text-main line-clamp-1">{rev.message}</p>
-                    <div className="flex items-center justify-between text-[11px] text-text-muted">
-                      <span>{rev.createdBy?.name || 'Author'}</span>
-                      <span>{new Date(rev.createdAt).toLocaleDateString()}</span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </Card>
-          </div>
+            {revisions.length === 0 ? (
+              <p className="border-t border-border pt-4 text-xs leading-5 text-text-muted">
+                No revisions yet. Use <span className="text-text-main">Save revision</span> in the editor to record a
+                snapshot you can compare and restore later.
+              </p>
+            ) : (
+              <ol className="border-t border-border pt-4 relative">
+                <span className="absolute left-[3px] top-6 bottom-3 w-px bg-border-strong" aria-hidden="true" />
+                {revisions.map((rev, i) => (
+                  <li key={rev.id} className="relative pl-5 pb-4 last:pb-0">
+                    <span
+                      className={`absolute left-0 top-[7px] w-[7px] h-[7px] rounded-full ${i === 0 ? 'bg-accent' : 'bg-bg-main border border-text-faint'}`}
+                      aria-hidden="true"
+                    />
+                    <p className="text-[13px] text-text-main line-clamp-2">{rev.message}</p>
+                    <p className="font-mono text-2xs text-text-faint mt-0.5">
+                      {rev.version != null && <>v{rev.version} · </>}
+                      {rev.createdBy?.name || 'unknown'} · {new Date(rev.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
         </div>
       </div>
 
@@ -268,9 +262,9 @@ export default function WorkspaceOverviewPage() {
           </p>
           <p className="text-xs text-text-muted">To come back, an owner or admin will need to invite you again.</p>
           {leaveError && (
-            <div className="p-2.5 bg-error/15 border border-error/30 rounded-surface text-xs text-error">{leaveError}</div>
+            <div className="alert-error" role="alert">{leaveError}</div>
           )}
-          <div className="flex justify-end space-x-2 pt-1">
+          <div className="flex justify-end gap-2 pt-1">
             <Button variant="secondary" onClick={() => setLeaveModalOpen(false)} disabled={leaving}>
               Cancel
             </Button>
@@ -288,11 +282,11 @@ export default function WorkspaceOverviewPage() {
           setInviteModalOpen(false);
           setInviteResult(null);
         }}
-        title="Invite Member to Workspace"
+        title={`Invite to ${workspace.name}`}
       >
         {inviteResult ? (
           <div className="space-y-4">
-            <div className="p-3 bg-success/15 border border-success/30 rounded-surface text-xs text-success">
+            <div className="alert-success" role="status">
               Invitation sent to <span className="font-semibold">{inviteResult.email}</span>.
             </div>
             <p className="text-xs text-text-muted">
@@ -300,7 +294,7 @@ export default function WorkspaceOverviewPage() {
                 ? "They'll see a pop-up to accept it right away if they're online, or the next time they sign in."
                 : "No account uses this email yet. They'll see the invitation as soon as they sign up with it."}
             </p>
-            <div className="flex justify-end space-x-2">
+            <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => setInviteResult(null)}>
                 Invite another
               </Button>
@@ -316,11 +310,10 @@ export default function WorkspaceOverviewPage() {
             </div>
           </div>
         ) : (
-          <form onSubmit={handleInvite} className="space-y-4">
+          <form onSubmit={handleInvite} className="space-y-5">
             <Input
-              label="Email address"
+              label="Email"
               type="email"
-              icon={Mail}
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
               placeholder="collaborator@example.com"
@@ -329,20 +322,21 @@ export default function WorkspaceOverviewPage() {
             />
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-text-muted mb-1.5">
+              <label htmlFor="invite-role" className="block text-[13px] font-medium text-text-main mb-1.5">
                 Role
               </label>
               <select
+                id="invite-role"
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value)}
-                className="w-full rounded-surface bg-bg-editor border border-border px-3 py-2 text-sm text-text-main focus:outline-none focus:border-accent"
+                className="field-select"
               >
                 <option value="member">Member (Can edit and collaborate)</option>
                 <option value="admin">Admin (Can manage files and members)</option>
               </select>
             </div>
 
-            <div className="flex justify-end space-x-2 pt-2">
+            <div className="flex justify-end gap-2 pt-1">
               <Button variant="secondary" onClick={() => setInviteModalOpen(false)}>
                 Cancel
               </Button>

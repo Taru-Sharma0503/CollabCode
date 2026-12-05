@@ -1,4 +1,24 @@
 import React from 'react';
+import { Loader2 } from 'lucide-react';
+
+const base =
+  'inline-flex items-center justify-center whitespace-nowrap font-medium rounded-surface transition-colors duration-100 ' +
+  'disabled:opacity-45 disabled:cursor-not-allowed select-none';
+
+const variants = {
+  // Marigold fill with dark ink — the single loud element on a screen.
+  primary: 'bg-accent text-accent-ink hover:bg-accent-hover active:bg-accent',
+  // Quiet outlined control for everything secondary.
+  secondary: 'bg-transparent text-text-main border border-border-strong hover:bg-bg-raised hover:border-text-faint',
+  danger: 'bg-transparent text-error border border-error/50 hover:bg-error hover:text-bg-main hover:border-error',
+  ghost: 'bg-transparent text-text-muted hover:text-text-main hover:bg-bg-raised'
+};
+
+const sizes = {
+  sm: 'text-xs h-7 px-2.5 gap-1.5',
+  md: 'text-[13px] h-9 px-3.5 gap-2',
+  lg: 'text-sm h-11 px-5 gap-2'
+};
 
 export default function Button({
   children,
@@ -9,37 +29,23 @@ export default function Button({
   loading = false,
   onClick,
   className = '',
+  title,
   icon: Icon
 }) {
-  const baseStyles = 'inline-flex items-center justify-center font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-accent/50 disabled:opacity-50 disabled:cursor-not-allowed rounded-surface';
-
-  const variants = {
-    primary: 'bg-accent hover:bg-accent-hover text-white shadow-sm',
-    secondary: 'bg-bg-card hover:bg-border-hover text-text-main border border-border',
-    danger: 'bg-error hover:bg-red-600 text-white',
-    ghost: 'bg-transparent hover:bg-border-hover/50 text-text-muted hover:text-text-main'
-  };
-
-  const sizes = {
-    sm: 'text-xs px-2.5 py-1.5 gap-1.5',
-    md: 'text-sm px-4 py-2 gap-2',
-    lg: 'text-base px-5 py-2.5 gap-2.5'
-  };
-
+  const iconSize = size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4';
   return (
     <button
       type={type}
+      title={title}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       onClick={onClick}
-      className={`${baseStyles} ${variants[variant] || variants.primary} ${sizes[size] || sizes.md} ${className}`}
+      className={`${base} ${variants[variant] || variants.primary} ${sizes[size] || sizes.md} ${className}`}
     >
       {loading ? (
-        <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-current" fill="none" viewBox="0 0 24 24">
-          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-        </svg>
+        <Loader2 className={`${iconSize} animate-spin`} />
       ) : Icon ? (
-        <Icon className="w-4 h-4" />
+        <Icon className={iconSize} strokeWidth={2} />
       ) : null}
       {children}
     </button>

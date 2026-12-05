@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, FolderGit2, Users, Clock, ArrowRight, Code, Globe, FileCode } from 'lucide-react';
+import { Plus, ArrowRight, ChevronRight } from 'lucide-react';
 import { workspaceApi } from '../../services/workspaceApi';
 import AppLayout from '../../components/layout/AppLayout';
-import Card from '../../components/common/Card';
+import PageHeader from '../../components/layout/PageHeader';
 import Button from '../../components/common/Button';
 import Modal from '../../components/common/Modal';
 import Input from '../../components/common/Input';
@@ -54,147 +54,161 @@ export default function DashboardPage() {
     }
   };
 
+  const TEMPLATES = [
+    { id: 'javascript', label: 'Node.js', files: 'index.js · package.json · README.md' },
+    { id: 'html-css-js', label: 'HTML / CSS / JS', files: 'index.html · styles.css · script.js' },
+    { id: 'blank', label: 'Blank', files: 'main.js' }
+  ];
+
+  const formatUpdated = (date) => {
+    const d = new Date(date);
+    const days = Math.floor((Date.now() - d.getTime()) / 86400000);
+    if (days <= 0) return 'today';
+    if (days === 1) return 'yesterday';
+    if (days < 7) return `${days}d ago`;
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: days > 300 ? 'numeric' : undefined });
+  };
+
   return (
     <AppLayout onNewWorkspace={() => setCreateModalOpen(true)}>
-      <div className="max-w-6xl mx-auto space-y-8">
-        {/* Header */}
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-text-main">Workspaces</h1>
-            <p className="text-sm text-text-muted">Manage your collaborative projects and team code repositories</p>
-          </div>
-          <Button
-            variant="primary"
-            icon={Plus}
-            onClick={() => setCreateModalOpen(true)}
-            className="shadow-md"
-          >
-            Create Workspace
-          </Button>
-        </div>
+      <div className="max-w-5xl mx-auto">
+        <PageHeader
+          title="Workspaces"
+          meta={!loading && workspaces.length > 0 ? <span className="font-mono text-xs text-text-faint">{workspaces.length}</span> : null}
+          description="Projects you own or have joined. Open one to see its members and history, or jump straight into the editor."
+          actions={
+            !loading && workspaces.length > 0 ? (
+              <Button variant="primary" icon={Plus} onClick={() => setCreateModalOpen(true)}>
+                New workspace
+              </Button>
+            ) : null
+          }
+        />
 
-        {/* Workspace Cards */}
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-44 rounded-surface bg-bg-card border border-border animate-pulse" />
+          <div className="mt-2" aria-busy="true" aria-label="Loading workspaces">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="flex items-center gap-4 py-4 border-b border-border">
+                <div className="h-4 w-48 rounded-[2px] bg-bg-raised animate-pulse" />
+                <div className="h-3 flex-1 max-w-xs rounded-[2px] bg-bg-card animate-pulse" />
+              </div>
             ))}
           </div>
         ) : workspaces.length === 0 ? (
-          <div className="rounded-surface bg-bg-card border border-border p-12 text-center space-y-4 max-w-lg mx-auto">
-            <div className="w-12 h-12 rounded-full bg-accent/20 border border-accent/40 flex items-center justify-center mx-auto text-accent">
-              <FolderGit2 className="w-6 h-6" />
+          <div className="mt-10 grid gap-8 md:grid-cols-[1fr_auto] md:items-center border border-dashed border-border-strong rounded-surface p-8">
+            <div>
+              <p className="font-mono text-xs text-text-faint mb-3">
+                <span className="text-text-muted">~/workspaces</span> is empty
+              </p>
+              <h2 className="text-lg font-semibold text-text-main">Start your first workspace</h2>
+              <p className="mt-1.5 text-sm leading-6 text-text-muted max-w-md">
+                Pick a starter template, then invite people by email from the workspace page. If someone has invited
+                you, it will be waiting under <Link to="/invitations" className="text-text-main underline underline-offset-4 decoration-border-strong hover:decoration-accent">Invitations</Link>.
+              </p>
             </div>
-            <h3 className="text-base font-semibold text-text-main">No workspaces yet</h3>
-            <p className="text-xs text-text-muted leading-relaxed">
-              Create your first workspace to start writing code collaboratively with your team in real time.
-            </p>
             <Button variant="primary" icon={Plus} onClick={() => setCreateModalOpen(true)}>
-              Create Your First Workspace
+              New workspace
             </Button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {workspaces.map((ws) => (
-              <Card
-                key={ws.id}
-                hover
-                onClick={() => navigate(`/workspaces/${ws.id}`)}
-                className="flex flex-col justify-between h-48 border-border"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-border text-text-muted">
-                      {ws.role}
-                    </span>
-                    <div className="flex items-center space-x-1 text-xs text-text-muted">
-                      <Users className="w-3.5 h-3.5" />
-                      <span>{ws.memberCount}</span>
+          <div className="mt-2">
+            <div className="hidden md:grid grid-cols-[minmax(0,1fr)_6rem_5rem_6rem_1.5rem] gap-4 py-2.5 border-b border-border label-mono">
+              <span>Name</span>
+              <span>Role</span>
+              <span className="text-right">Members</span>
+              <span className="text-right">Updated</span>
+              <span />
+            </div>
+            <ul>
+              {workspaces.map((ws) => (
+                <li key={ws.id}>
+                  <Link
+                    to={`/workspaces/${ws.id}`}
+                    className="group grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_6rem_5rem_6rem_1.5rem] gap-x-4 gap-y-1 items-center py-4 border-b border-border hover:bg-bg-card -mx-3 px-3 rounded-[2px] transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[15px] font-medium text-text-main truncate group-hover:text-white">{ws.name}</p>
+                      <p className="text-[13px] text-text-muted truncate">{ws.description || <span className="text-text-faint">No description</span>}</p>
                     </div>
-                  </div>
-                  <h3 className="text-base font-semibold text-text-main truncate">{ws.name}</h3>
-                  <p className="text-xs text-text-muted line-clamp-2 mt-1">
-                    {ws.description || 'Collaborative coding project.'}
-                  </p>
-                </div>
-
-                <div className="pt-4 border-t border-border/60 flex items-center justify-between text-xs text-text-muted">
-                  <div className="flex items-center space-x-1">
-                    <Clock className="w-3.5 h-3.5" />
-                    <span>{new Date(ws.updatedAt).toLocaleDateString()}</span>
-                  </div>
-                  <span className="inline-flex items-center text-accent font-medium hover:underline">
-                    Open <ArrowRight className="w-3 h-3 ml-1" />
-                  </span>
-                </div>
-              </Card>
-            ))}
+                    <span className="md:hidden row-span-2 self-center">
+                      <ChevronRight className="w-4 h-4 text-text-faint" />
+                    </span>
+                    <span className="hidden md:block">
+                      <span className="tag">{ws.role}</span>
+                    </span>
+                    <span className="hidden md:block text-right font-mono text-xs text-text-muted tabular-nums">{ws.memberCount}</span>
+                    <span className="hidden md:block text-right font-mono text-xs text-text-muted">{formatUpdated(ws.updatedAt)}</span>
+                    <span className="hidden md:flex justify-end text-text-faint group-hover:text-accent transition-colors">
+                      <ArrowRight className="w-4 h-4" />
+                    </span>
+                    <p className="md:hidden col-start-1 font-mono text-2xs text-text-faint">
+                      {ws.role} · {ws.memberCount} {ws.memberCount === 1 ? 'member' : 'members'} · {formatUpdated(ws.updatedAt)}
+                    </p>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </div>
 
-      {/* Create Workspace Modal */}
-      <Modal
-        isOpen={createModalOpen}
-        onClose={() => setCreateModalOpen(false)}
-        title="Create New Workspace"
-      >
-        <form onSubmit={handleCreateWorkspace} className="space-y-4">
-          {error && (
-            <div className="p-3 rounded-surface bg-error/15 border border-error/30 text-xs text-error">
-              {error}
-            </div>
-          )}
+      <Modal isOpen={createModalOpen} onClose={() => setCreateModalOpen(false)} title="New workspace">
+        <form onSubmit={handleCreateWorkspace} className="space-y-5">
+          {error && <div className="alert-error" role="alert">{error}</div>}
 
           <Input
-            label="Workspace Name"
+            label="Name"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-            placeholder="e.g. Real-Time Chat Engine"
+            placeholder="Real-time chat engine"
             required
             autoFocus
           />
 
           <Input
-            label="Description (Optional)"
+            label="Description"
+            hint="optional"
             value={formData.description}
             onChange={(e) => setFormData({ ...formData, description: e.target.value })}
             placeholder="What are you building?"
           />
 
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-text-muted mb-2">
-              Starter Template
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { id: 'javascript', label: 'Node.js', icon: Code },
-                { id: 'html-css-js', label: 'HTML/CSS/JS', icon: Globe },
-                { id: 'blank', label: 'Blank', icon: FileCode }
-              ].map((tpl) => (
-                <button
-                  type="button"
-                  key={tpl.id}
-                  onClick={() => setFormData({ ...formData, template: tpl.id })}
-                  className={`p-3 rounded-surface border text-center flex flex-col items-center space-y-1.5 transition-all ${
-                    formData.template === tpl.id
-                      ? 'border-accent bg-accent/10 text-accent font-semibold shadow-sm'
-                      : 'border-border bg-bg-editor text-text-muted hover:text-text-main hover:border-border-hover'
-                  }`}
-                >
-                  <tpl.icon className="w-5 h-5" />
-                  <span className="text-xs">{tpl.label}</span>
-                </button>
-              ))}
+          <fieldset>
+            <legend className="text-[13px] font-medium text-text-main mb-2">Starter files</legend>
+            <div className="rounded-surface border border-border divide-y divide-border overflow-hidden">
+              {TEMPLATES.map((tpl) => {
+                const checked = formData.template === tpl.id;
+                return (
+                  <label
+                    key={tpl.id}
+                    className={`flex items-start gap-3 px-3 py-2.5 cursor-pointer transition-colors ${
+                      checked ? 'bg-bg-raised' : 'hover:bg-bg-raised/50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="template"
+                      value={tpl.id}
+                      checked={checked}
+                      onChange={() => setFormData({ ...formData, template: tpl.id })}
+                      className="mt-1 accent-[#EBB13D]"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[13px] font-medium text-text-main">{tpl.label}</span>
+                      <span className="block font-mono text-2xs text-text-faint truncate">{tpl.files}</span>
+                    </span>
+                  </label>
+                );
+              })}
             </div>
-          </div>
+          </fieldset>
 
-          <div className="flex justify-end space-x-2 pt-2">
+          <div className="flex justify-end gap-2 pt-1">
             <Button variant="secondary" onClick={() => setCreateModalOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" loading={creating}>
-              Create Workspace
+              Create workspace
             </Button>
           </div>
         </form>

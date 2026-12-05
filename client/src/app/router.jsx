@@ -22,8 +22,8 @@ function ProtectedRoute({ children }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-bg-main flex items-center justify-center text-text-muted text-sm">
-        Authenticating...
+      <div className="min-h-screen bg-bg-main flex items-center justify-center font-mono text-xs text-text-faint" aria-busy="true">
+        signing you in<span className="inline-block w-[7px] h-[13px] ml-1.5 bg-accent animate-caret" />
       </div>
     );
   }
