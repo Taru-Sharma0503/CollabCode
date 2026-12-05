@@ -16,13 +16,9 @@ export function getAccessToken() {
   return inMemoryAccessToken;
 }
 
-// Vite only exposes VITE_* variables by default (see envPrefix in vite.config.js).
+// Vite only exposes VITE_* variables (see envPrefix in vite.config.js).
 // Empty string = same origin (the Vite dev proxy forwards /api and /socket.io).
-export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.API_BASE_URL ||
-  ''
-).replace(/\/+$/, '');
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 const apiClient = axios.create({
   baseURL: `${API_BASE_URL}/api/v1`,

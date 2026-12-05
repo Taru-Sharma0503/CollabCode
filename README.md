@@ -56,18 +56,17 @@ CollabCode/
 - npm v10+
 
 ### 2. Environment Configuration
-The backend comes pre-configured with default development secrets in `server/.env`.
-If using MongoDB Atlas or external services, configure `server/.env`:
+Copy `server/.env.example` to `server/.env` and fill it in. `JWT_ACCESS_SECRET` is required: the server will not start without a private value of at least 32 characters (generate one with `openssl rand -hex 32`).
 ```bash
 PORT=5000
 CLIENT_URL=http://localhost:5173
 MONGODB_URI=mongodb+srv://<user>:<password>@cluster.mongodb.net/collabcode
-JWT_ACCESS_SECRET=your_jwt_access_secret_key_32chars!
+JWT_ACCESS_SECRET=<output of: openssl rand -hex 32>
 JWT_ACCESS_TTL=15m
 REFRESH_TOKEN_TTL_DAYS=7
 ```
 
-For the frontend, `client/.env` may set `VITE_API_BASE_URL` (e.g. `http://localhost:5000`) when the API is served from a different origin. Leave it empty in development to use the Vite proxy. The legacy `API_BASE_URL` name is still accepted.
+For the frontend, `client/.env` may set `VITE_API_BASE_URL` (e.g. `http://localhost:5000`) when the API is served from a different origin. Leave it empty in development to use the Vite proxy. Only `VITE_`-prefixed variables reach the browser, and every one of them is public, so never put a secret in `client/.env`.
 
 > Note: `shared/contracts` uses ES modules that the CommonJS server loads with `require()`, which needs Node.js 20.19+ / 22.12+.
 

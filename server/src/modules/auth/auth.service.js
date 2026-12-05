@@ -160,8 +160,14 @@ class AuthService {
       user.resetPasswordExpiresAt = expiresAt;
       await user.save();
 
-      // In production, an email would be sent with `${env.PASSWORD_RESET_BASE_URL}/${resetToken}`
-      console.log(`[AuthService] Password reset token for ${normalizedEmail}: ${resetToken}`);
+      // No email service is wired up yet, so in development the reset link is printed to the
+      // console. The token is a password-equivalent secret: never write it to production logs.
+      // TODO: send `${env.PASSWORD_RESET_BASE_URL}/${resetToken}` by email instead.
+      if (env.NODE_ENV === 'development') {
+        console.log(`[AuthService] Password reset link (development only): ${env.PASSWORD_RESET_BASE_URL}/${resetToken}`);
+      } else if (env.NODE_ENV !== 'test') {
+        console.warn('[AuthService] Password reset requested, but no email service is configured to deliver it.');
+      }
     }
 
     return {

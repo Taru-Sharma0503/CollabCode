@@ -30,13 +30,36 @@ if (initialNodeEnv === 'test') {
   process.env.NODE_ENV = 'test';
 }
 
+// Signing key for access tokens. There is deliberately no built-in default: a key that ships
+// with the source code lets anyone forge a login for any user. Tests get a random key per run.
+const KNOWN_PUBLIC_JWT_SECRETS = new Set([
+  'dev_collabcode_jwt_access_secret_32chars!',
+  'collabcode_jwt_access_super_secret_dev_key_2026!',
+  'your_jwt_access_secret_key_32chars!',
+  'change-me-generate-with-openssl-rand-hex-32'
+]);
+
+function resolveJwtAccessSecret() {
+  const secret = process.env.JWT_ACCESS_SECRET || '';
+  if (!secret && process.env.NODE_ENV === 'test') {
+    return require('crypto').randomBytes(32).toString('hex');
+  }
+  if (secret.length < 32 || KNOWN_PUBLIC_JWT_SECRETS.has(secret)) {
+    throw new Error(
+      'JWT_ACCESS_SECRET must be set to a private random value of at least 32 characters ' +
+        '(for example the output of: openssl rand -hex 32). See server/.env.example.'
+    );
+  }
+  return secret;
+}
+
 const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',
   PORT: parseInt(process.env.PORT, 10) || 5000,
   CLIENT_URL: process.env.CLIENT_URL || 'http://localhost:5173',
   MONGODB_URI: process.env.MONGODB_URI || '',
   REDIS_URL: process.env.REDIS_URL || '',
-  JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET || 'dev_collabcode_jwt_access_secret_32chars!',
+  JWT_ACCESS_SECRET: resolveJwtAccessSecret(),
   JWT_ACCESS_TTL: process.env.JWT_ACCESS_TTL || '15m',
   REFRESH_TOKEN_TTL_DAYS: parseInt(process.env.REFRESH_TOKEN_TTL_DAYS, 10) || 7,
   COOKIE_SECURE: process.env.COOKIE_SECURE === 'true',

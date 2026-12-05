@@ -5,14 +5,13 @@ node_modules/
 .pnp.js
 
 # Environment variables & secrets
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-*/.env
-*/.env.*.local
-!*.env.example
+# Every .env variant at any depth (.env, .env.local, .env.production, ...), except the examples
+.env*
+**/.env*
+!.env.example
+!**/.env.example
+*.pem
+*.key
 
 # Production & Build outputs
 dist/
