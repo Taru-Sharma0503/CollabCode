@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import Logo from '../../components/common/Logo';
+import ThemeSwitcher from '../../components/common/ThemeSwitcher';
 
 // Shared frame for sign-in style pages: brand top-left, a narrow
 // left-aligned form column, and the "other door" link top-right.
@@ -10,7 +11,10 @@ export default function AuthShell({ title, subtitle, aside, children, footer }) 
     <div className="min-h-screen bg-bg-main flex flex-col">
       <header className="h-14 px-5 sm:px-8 flex items-center justify-between border-b border-border">
         <Logo />
-        {aside && <div className="text-[13px] text-text-muted">{aside}</div>}
+        <div className="flex items-center gap-3">
+          {aside && <div className="text-[13px] text-text-muted">{aside}</div>}
+          <ThemeSwitcher variant="icon" />
+        </div>
       </header>
 
       <main className="flex-1 flex justify-center px-5 sm:px-8">

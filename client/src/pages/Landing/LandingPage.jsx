@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronDown, FileCode2, Folder } from 'lucide-react';
 import Logo from '../../components/common/Logo';
+import ThemeSwitcher from '../../components/common/ThemeSwitcher';
 import { COLLAB_INK } from '../../utils/collabColors';
 
 const PEOPLE = {
@@ -26,10 +27,10 @@ function RemoteCaret({ who, typing = false }) {
   );
 }
 
-const K = ({ children }) => <span className="text-[#E0A85C]">{children}</span>;
-const S = ({ children }) => <span className="text-[#A9C47F]">{children}</span>;
-const C = ({ children }) => <span className="text-text-faint italic">{children}</span>;
-const N = ({ children }) => <span className="text-[#D98E73]">{children}</span>;
+const K = ({ children }) => <span className="text-syn-keyword">{children}</span>;
+const S = ({ children }) => <span className="text-syn-string">{children}</span>;
+const C = ({ children }) => <span className="text-syn-comment italic">{children}</span>;
+const N = ({ children }) => <span className="text-syn-number">{children}</span>;
 
 function EditorSpecimen() {
   const lines = [
@@ -49,7 +50,7 @@ function EditorSpecimen() {
   ];
 
   return (
-    <div className="rounded-surface border border-border-strong bg-bg-editor overflow-hidden text-left shadow-[0_40px_80px_-40px_rgba(0,0,0,0.8)]">
+    <div className="rounded-surface border border-border-strong bg-bg-editor overflow-hidden text-left shadow-specimen">
       {/* chrome */}
       <div className="h-9 flex items-center justify-between border-b border-border bg-bg-main px-3">
         <div className="flex items-center gap-2 font-mono text-2xs text-text-faint">
@@ -82,7 +83,7 @@ function EditorSpecimen() {
             <ChevronDown className="w-3 h-3" /> <Folder className="w-3.5 h-3.5 text-text-faint" /> src
           </p>
           <p className="flex items-center gap-1.5 pl-8 pr-3 py-1 bg-bg-raised text-text-main border-l-2 border-accent -ml-px">
-            <FileCode2 className="w-3.5 h-3.5 text-accent" /> rooms.js
+            <FileCode2 className="w-3.5 h-3.5 text-accent-fg" /> rooms.js
           </p>
           <p className="flex items-center gap-1.5 pl-8 pr-3 py-1">
             <FileCode2 className="w-3.5 h-3.5 text-text-faint" /> socket.js
@@ -96,7 +97,7 @@ function EditorSpecimen() {
         <div className="flex-1 min-w-0 overflow-x-auto py-3 font-mono text-[12.5px] leading-[1.75]">
           {lines.map((line, i) => (
             <div key={i} className={`flex pr-4 ${i === 12 ? 'bg-bg-card' : ''}`}>
-              <span className="w-10 shrink-0 pr-3 text-right text-[#4A4943] select-none tabular-nums">{i + 1}</span>
+              <span className="w-10 shrink-0 pr-3 text-right text-syn-lineno select-none tabular-nums">{i + 1}</span>
               <span className="whitespace-pre text-text-main">{line}</span>
             </div>
           ))}
@@ -167,6 +168,7 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto h-14 px-5 sm:px-8 flex items-center justify-between">
           <Logo />
           <nav className="flex items-center gap-1 sm:gap-2 text-[13px]">
+            <ThemeSwitcher variant="icon" />
             <Link to="/login" className="px-3 h-8 inline-flex items-center rounded-[3px] text-text-muted hover:text-text-main transition-colors">
               Sign in
             </Link>
@@ -185,7 +187,7 @@ export default function LandingPage() {
         <section className="max-w-6xl mx-auto px-5 sm:px-8 pt-14 pb-16 md:pt-20 md:pb-24 grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-10 items-center">
           <div className="lg:col-span-5 min-w-0">
             <p className="font-mono text-xs text-text-faint mb-5">
-              <span className="text-accent">▍</span>a shared editor for people who build together
+              <span className="text-accent-fg">▍</span>a shared editor for people who build together
             </p>
             <h1 className="text-[2.15rem] leading-[1.1] sm:text-[2.75rem] font-semibold tracking-[-0.02em] text-text-main">
               Write the same file,

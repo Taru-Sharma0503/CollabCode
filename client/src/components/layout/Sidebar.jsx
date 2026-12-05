@@ -33,7 +33,7 @@ export default function Sidebar({ onNewWorkspace, open = false, onClose }) {
   return (
     <>
       {open && (
-        <div className="fixed inset-0 top-12 z-30 bg-black/50 md:hidden" onClick={onClose} aria-hidden="true" />
+        <div className="fixed inset-0 top-12 z-30 bg-scrim md:hidden" onClick={onClose} aria-hidden="true" />
       )}
       <aside
         className={`fixed top-12 bottom-0 left-0 z-40 w-60 border-r border-border bg-bg-main flex flex-col select-none transition-transform duration-150 md:static md:z-auto md:w-52 md:translate-x-0 ${
@@ -61,7 +61,7 @@ export default function Sidebar({ onNewWorkspace, open = false, onClose }) {
                       <item.icon className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                       <span className="flex-1">{item.label}</span>
                       {item.badge > 0 && (
-                        <span className="font-mono text-2xs text-accent tabular-nums" aria-label={`${item.badge} pending`}>
+                        <span className="font-mono text-2xs text-accent-fg tabular-nums" aria-label={`${item.badge} pending`}>
                           {item.badge}
                         </span>
                       )}

@@ -161,7 +161,7 @@ export default function RevisionHistoryPage() {
                 <div className="inline-flex items-center h-9 rounded-surface border border-border font-mono text-xs">
                   <span className="px-3 text-text-muted">
                     v{fromRev.version} <span className="text-text-faint">→</span>{' '}
-                    <span className="text-accent">v{toRev.version}</span>
+                    <span className="text-accent-fg">v{toRev.version}</span>
                   </span>
                   <button
                     onClick={handleSwap}
@@ -217,7 +217,7 @@ export default function RevisionHistoryPage() {
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="font-mono text-2xs text-text-faint">
-                              <span className={isTo ? 'text-accent' : 'text-text-muted'}>v{rev.version}</span>
+                              <span className={isTo ? 'text-accent-fg' : 'text-text-muted'}>v{rev.version}</span>
                               {' · '}
                               {rev.createdBy?.name || 'unknown'}
                             </p>
@@ -315,7 +315,7 @@ export default function RevisionHistoryPage() {
                   <div className="h-full flex items-center justify-center p-6">
                     <p className="max-w-xs text-xs leading-5 text-text-muted">
                       Mark one snapshot as <span className="font-mono text-text-main">base</span> and another as{' '}
-                      <span className="font-mono text-accent">target</span> to see what changed between them.
+                      <span className="font-mono text-accent-fg">target</span> to see what changed between them.
                     </p>
                   </div>
                 ) : fromRevId === toRevId ? (

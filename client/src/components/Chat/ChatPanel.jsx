@@ -44,7 +44,7 @@ export default function ChatPanel({ messages = [], onSendMessage, currentUser })
                   <div className="min-w-0 flex-1">
                     {!grouped && (
                       <div className="flex items-baseline gap-2 mb-0.5">
-                        <span className={`text-xs font-medium ${isMe ? 'text-accent' : 'text-text-main'}`}>
+                        <span className={`text-xs font-medium ${isMe ? 'text-accent-fg' : 'text-text-main'}`}>
                           {isMe ? 'You' : m.sender?.name}
                         </span>
                         <span className="font-mono text-2xs text-text-faint">

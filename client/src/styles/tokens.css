@@ -1,19 +1,84 @@
+/*
+ * Colour tokens are stored as space-separated RGB channels so Tailwind can
+ * apply opacity modifiers (e.g. bg-error/10). The active palette is chosen by
+ * the data-theme attribute on <html>, set by ThemeContext (and by the inline
+ * script in index.html before first paint).
+ */
+
+/* Dark — "Graphite": soot surfaces, paper-coloured text */
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --c-bg-main: 19 19 17;
+  --c-bg-card: 26 26 23;
+  --c-bg-raised: 34 34 30;
+  --c-bg-editor: 15 15 13;
+  --c-border: 44 43 39;
+  --c-border-strong: 61 60 54;
+  --c-text-main: 236 233 225;
+  --c-text-muted: 156 153 142;
+  --c-text-faint: 107 105 96;
+  --c-text-strong: 255 255 255;
+  --c-accent: 235 177 61;
+  --c-accent-hover: 245 194 92;
+  --c-accent-ink: 26 20 5;
+  --c-accent-fg: 235 177 61;
+  --c-success: 123 196 127;
+  --c-warning: 232 137 74;
+  --c-error: 229 101 91;
+
+  --syn-keyword: #E0A85C;
+  --syn-string: #A9C47F;
+  --syn-number: #D98E73;
+  --syn-comment: #6B6960;
+  --syn-type: #8FB8C9;
+  --syn-css: #C59BE0;
+  --syn-lineno: #4A4943;
+
+  --scrim: rgb(10 10 9 / 0.72);
+  --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.6);
+  --shadow-modal: 0 24px 48px -12px rgb(0 0 0 / 0.6);
+  --shadow-specimen: 0 40px 80px -40px rgb(0 0 0 / 0.8);
+}
+
+/* Light — "Paper": warm off-white surfaces, graphite ink */
+[data-theme='light'] {
+  color-scheme: light;
+
+  --c-bg-main: 244 242 236;
+  --c-bg-card: 251 250 247;
+  --c-bg-raised: 236 233 225;
+  --c-bg-editor: 255 255 255;
+  --c-border: 226 222 211;
+  --c-border-strong: 205 200 186;
+  --c-text-main: 28 27 23;
+  --c-text-muted: 92 89 80;
+  --c-text-faint: 124 120 108;
+  --c-text-strong: 0 0 0;
+  --c-accent: 227 161 42;
+  --c-accent-hover: 237 178 74;
+  --c-accent-ink: 26 20 5;
+  --c-accent-fg: 148 101 10;
+  --c-success: 61 139 69;
+  --c-warning: 194 98 30;
+  --c-error: 194 63 53;
+
+  --syn-keyword: #A45F00;
+  --syn-string: #4F7A28;
+  --syn-number: #B4512F;
+  --syn-comment: #8A867A;
+  --syn-type: #2F6C8A;
+  --syn-css: #7D4FA0;
+  --syn-lineno: #B8B3A5;
+
+  --scrim: rgb(28 27 23 / 0.32);
+  --shadow-pop: 0 12px 32px -10px rgb(60 50 30 / 0.22);
+  --shadow-modal: 0 24px 48px -16px rgb(60 50 30 / 0.28);
+  --shadow-specimen: 0 40px 80px -48px rgb(60 50 30 / 0.4);
+}
+
 :root {
-  --color-bg-main: #131311;
-  --color-bg-card: #1A1A17;
-  --color-bg-raised: #22221E;
-  --color-bg-editor: #0F0F0D;
-  --color-border: #2C2B27;
-  --color-border-strong: #3D3C36;
-  --color-text-main: #ECE9E1;
-  --color-text-muted: #9C998E;
-  --color-text-faint: #6B6960;
-  --color-accent: #EBB13D;
-  --color-accent-hover: #F5C25C;
-  --color-accent-ink: #1A1405;
-  --color-success: #7BC47F;
-  --color-warning: #E8894A;
-  --color-error: #E5655B;
   --radius-surface: 4px;
   --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

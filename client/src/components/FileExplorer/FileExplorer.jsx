@@ -47,10 +47,10 @@ export default function FileExplorer({
   };
 
   const EXT_COLORS = {
-    js: '#E0A85C', jsx: '#E0A85C', mjs: '#E0A85C', cjs: '#E0A85C',
-    ts: '#7FB2E5', tsx: '#7FB2E5',
-    html: '#E5806F', css: '#C59BE0', json: '#A7B86A',
-    py: '#7FB2E5', md: '#9C998E'
+    js: 'var(--syn-keyword)', jsx: 'var(--syn-keyword)', mjs: 'var(--syn-keyword)', cjs: 'var(--syn-keyword)',
+    ts: 'var(--syn-type)', tsx: 'var(--syn-type)',
+    html: 'var(--syn-number)', css: 'var(--syn-css)', json: 'var(--syn-string)',
+    py: 'var(--syn-type)', md: 'rgb(var(--c-text-muted))'
   };
 
   const getFileIcon = (fileName, isFolder, isOpen) => {

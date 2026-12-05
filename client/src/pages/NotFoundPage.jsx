@@ -2,13 +2,15 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import Logo from '../components/common/Logo';
 import Button from '../components/common/Button';
+import ThemeSwitcher from '../components/common/ThemeSwitcher';
 
 export default function NotFoundPage() {
   const { pathname } = useLocation();
   return (
     <div className="min-h-screen bg-bg-main flex flex-col">
-      <header className="h-14 px-5 sm:px-8 flex items-center border-b border-border">
+      <header className="h-14 px-5 sm:px-8 flex items-center justify-between border-b border-border">
         <Logo />
+        <ThemeSwitcher variant="icon" />
       </header>
       <main className="flex-1 flex justify-center px-5 sm:px-8">
         <div className="w-full max-w-md pt-[14vh]">

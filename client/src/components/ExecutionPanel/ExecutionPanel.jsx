@@ -44,7 +44,7 @@ export default function ExecutionPanel({
             OUTPUT
           </button>
           <button role="tab" aria-selected={activeTab === 'stdin'} onClick={() => setActiveTab('stdin')} className={tabCls(activeTab === 'stdin')}>
-            STDIN{stdinValue ? <span className="ml-1 text-accent">●</span> : null}
+            STDIN{stdinValue ? <span className="ml-1 text-accent-fg">●</span> : null}
           </button>
         </div>
 

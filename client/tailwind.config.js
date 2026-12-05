@@ -1,6 +1,9 @@
 /** @type {import('tailwindcss').Config} */
-// Visual system: "Graphite & Marigold"
-// Warm graphite neutrals (paper-like text on soot surfaces) with a single
+// Colours resolve to CSS variables (src/styles/tokens.css) so the same
+// utility classes render the dark "Graphite" or light "Paper" palette.
+const v = (name) => `rgb(var(--c-${name}) / <alpha-value>)`;
+
+// Visual system: "Graphite & Marigold" — warm neutrals with a single
 // marigold signal colour borrowed from the text caret. Everything else is
 // carried by hairline rules, type weight and monospace metadata.
 export default {
@@ -16,29 +19,45 @@ export default {
       },
       colors: {
         bg: {
-          main: '#131311',    // page ground
-          card: '#1A1A17',    // panels & surfaces
-          raised: '#22221E',  // hover / pressed surface
-          editor: '#0F0F0D',  // code & input wells
+          main: v('bg-main'),       // page ground
+          card: v('bg-card'),       // panels & surfaces
+          raised: v('bg-raised'),   // hover / pressed surface
+          editor: v('bg-editor'),   // code & input wells
         },
         border: {
-          DEFAULT: '#2C2B27',
-          strong: '#3D3C36',
-          hover: '#25241F',   // used as a hover *fill*
+          DEFAULT: v('border'),
+          strong: v('border-strong'),
+          hover: v('bg-raised'),    // used as a hover *fill*
         },
         text: {
-          main: '#ECE9E1',
-          muted: '#9C998E',
-          faint: '#6B6960',
+          main: v('text-main'),
+          muted: v('text-muted'),
+          faint: v('text-faint'),
+          strong: v('text-strong'),
         },
         accent: {
-          DEFAULT: '#EBB13D',
-          hover: '#F5C25C',
-          ink: '#1A1405',     // text on top of accent fills
+          DEFAULT: v('accent'),     // fills (buttons, markers)
+          hover: v('accent-hover'),
+          ink: v('accent-ink'),     // text on top of accent fills
+          fg: v('accent-fg'),       // accent used *as text* on surfaces
         },
-        success: '#7BC47F',
-        warning: '#E8894A',
-        error: '#E5655B',
+        success: v('success'),
+        warning: v('warning'),
+        error: v('error'),
+        syn: {
+          keyword: 'var(--syn-keyword)',
+          string: 'var(--syn-string)',
+          number: 'var(--syn-number)',
+          comment: 'var(--syn-comment)',
+          type: 'var(--syn-type)',
+          lineno: 'var(--syn-lineno)',
+        },
+        scrim: 'var(--scrim)',
+      },
+      boxShadow: {
+        pop: 'var(--shadow-pop)',
+        modal: 'var(--shadow-modal)',
+        specimen: 'var(--shadow-specimen)',
       },
       borderRadius: {
         surface: '4px',

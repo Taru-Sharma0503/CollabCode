@@ -51,7 +51,7 @@ export function ToastProvider({ children }) {
           return (
             <div
               key={t.id}
-              className={`relative pointer-events-auto flex items-start gap-2.5 w-full max-w-sm overflow-hidden pl-4 pr-3 py-2.5 rounded-surface bg-bg-raised border border-border-strong shadow-[0_12px_32px_-8px_rgba(0,0,0,0.6)] animate-fade-in before:absolute before:left-0 before:inset-y-0 before:w-[3px] ${className}`}
+              className={`relative pointer-events-auto flex items-start gap-2.5 w-full max-w-sm overflow-hidden pl-4 pr-3 py-2.5 rounded-surface bg-bg-raised border border-border-strong shadow-pop animate-fade-in before:absolute before:left-0 before:inset-y-0 before:w-[3px] ${className}`}
             >
               <Icon className="w-4 h-4 mt-0.5 shrink-0" />
               <p className="text-[13px] leading-5 text-text-main flex-1 break-words">{t.message}</p>

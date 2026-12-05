@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import Button from '../common/Button';
 import Avatar from '../common/Avatar';
 import Logo, { LogoMark } from '../common/Logo';
+import ThemeSwitcher from '../common/ThemeSwitcher';
 
 function SyncStatus({ isSynced, syncLabel }) {
   return (
@@ -81,7 +82,7 @@ export default function Navbar({
               <span className="hidden sm:inline text-text-faint">/</span>
               <Link
                 to={`/workspaces/${workspace.id}`}
-                className="font-medium text-text-main truncate hover:text-white"
+                className="font-medium text-text-main truncate hover:text-text-strong"
               >
                 {workspace.name}
               </Link>
@@ -138,7 +139,7 @@ export default function Navbar({
             {dropdownOpen && (
               <div
                 role="menu"
-                className="absolute right-0 mt-1.5 w-56 rounded-surface bg-bg-card border border-border-strong shadow-[0_12px_32px_-8px_rgba(0,0,0,0.6)] py-1 z-50 animate-fade-in"
+                className="absolute right-0 mt-1.5 w-56 rounded-surface bg-bg-card border border-border-strong shadow-pop py-1 z-50 animate-fade-in"
                 onClick={() => setDropdownOpen(false)}
               >
                 <div className="px-3 py-2.5 border-b border-border mb-1">
@@ -153,6 +154,13 @@ export default function Navbar({
                   <SlidersHorizontal className="w-4 h-4" strokeWidth={1.75} />
                   Account settings
                 </Link>
+                <div
+                  className="flex items-center justify-between gap-2 px-3 py-1.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <span className="text-[13px] text-text-muted">Theme</span>
+                  <ThemeSwitcher showLabels={false} />
+                </div>
                 <div className="border-t border-border my-1" />
                 <button
                   role="menuitem"

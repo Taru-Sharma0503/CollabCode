@@ -3,7 +3,7 @@ import Editor from '@monaco-editor/react';
 import { MonacoBinding } from 'y-monaco';
 
 import { getCollaboratorColor, COLLAB_INK } from '../../utils/collabColors';
-import { defineCollabTheme, COLLAB_THEME } from './theme';
+import { defineCollabTheme, useCollabTheme } from './theme';
 
 export { getCollaboratorColor };
 
@@ -108,6 +108,7 @@ export default function CollaborativeMonacoEditor({
   currentUserId = null,
   onCursorChange
 }) {
+  const editorTheme = useCollabTheme();
   const editorRef = useRef(null);
   const monacoRef = useRef(null);
   const bindingRef = useRef(null);
@@ -119,8 +120,6 @@ export default function CollaborativeMonacoEditor({
     editorRef.current = editor;
     monacoRef.current = monaco;
 
-    defineCollabTheme(monaco);
-    monaco.editor.setTheme('collabcode-dark');
 
     // Track cursor changes and typing events for presence broadcast
     editor.onDidChangeCursorPosition((e) => {
@@ -305,7 +304,7 @@ export default function CollaborativeMonacoEditor({
         path={activeFile ? `file://${activeFile.id}/${activeFile.name}` : undefined}
         height="100%"
         language={activeFile?.language || 'javascript'}
-        theme={COLLAB_THEME}
+        theme={editorTheme}
         beforeMount={defineCollabTheme}
         options={{
           fontSize: 14,

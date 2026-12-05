@@ -20,7 +20,7 @@ export default function Modal({ isOpen, onClose, title, children, maxWidth = 'ma
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 pt-[12vh] sm:pt-4 bg-[#0a0a09]/75"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 pt-[12vh] sm:pt-4 bg-scrim"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -29,7 +29,7 @@ export default function Modal({ isOpen, onClose, title, children, maxWidth = 'ma
         role="dialog"
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : undefined}
-        className={`w-full ${maxWidth} rounded-surface bg-bg-card border border-border-strong shadow-[0_24px_48px_-12px_rgba(0,0,0,0.6)] animate-fade-in`}
+        className={`w-full ${maxWidth} rounded-surface bg-bg-card border border-border-strong shadow-modal animate-fade-in`}
       >
         <div className="flex items-center justify-between px-5 pt-4 pb-3">
           <h3 className="text-[15px] font-semibold text-text-main">{title}</h3>

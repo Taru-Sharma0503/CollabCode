@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { DiffEditor } from '@monaco-editor/react';
 import * as Diff from 'diff';
 import { Columns, AlignJustify } from 'lucide-react';
-import { defineCollabTheme, COLLAB_THEME } from '../Editor/theme';
+import { defineCollabTheme, useCollabTheme } from '../Editor/theme';
 
 function detectLanguage(fileName = '') {
   const ext = fileName.split('.').pop()?.toLowerCase();
@@ -39,6 +39,7 @@ export default function DiffViewer({
   status = 'modified'
 }) {
   const [viewMode, setViewMode] = useState('split'); // 'split' or 'unified'
+  const editorTheme = useCollabTheme();
 
   // Calculate change stats
   const lineDiff = Diff.diffLines(oldCode, newCode);
@@ -81,7 +82,7 @@ export default function DiffViewer({
           original={oldCode}
           modified={newCode}
           language={language || detectLanguage(fileName)}
-          theme={COLLAB_THEME}
+          theme={editorTheme}
           beforeMount={defineCollabTheme}
           options={{
             readOnly: true,

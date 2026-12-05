@@ -127,7 +127,7 @@ export default function DashboardPage() {
                     className="group grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_6rem_5rem_6rem_1.5rem] gap-x-4 gap-y-1 items-center py-4 border-b border-border hover:bg-bg-card -mx-3 px-3 rounded-[2px] transition-colors"
                   >
                     <div className="min-w-0">
-                      <p className="text-[15px] font-medium text-text-main truncate group-hover:text-white">{ws.name}</p>
+                      <p className="text-[15px] font-medium text-text-main truncate group-hover:text-text-strong">{ws.name}</p>
                       <p className="text-[13px] text-text-muted truncate">{ws.description || <span className="text-text-faint">No description</span>}</p>
                     </div>
                     <span className="md:hidden row-span-2 self-center">
@@ -138,7 +138,7 @@ export default function DashboardPage() {
                     </span>
                     <span className="hidden md:block text-right font-mono text-xs text-text-muted tabular-nums">{ws.memberCount}</span>
                     <span className="hidden md:block text-right font-mono text-xs text-text-muted">{formatUpdated(ws.updatedAt)}</span>
-                    <span className="hidden md:flex justify-end text-text-faint group-hover:text-accent transition-colors">
+                    <span className="hidden md:flex justify-end text-text-faint group-hover:text-accent-fg transition-colors">
                       <ArrowRight className="w-4 h-4" />
                     </span>
                     <p className="md:hidden col-start-1 font-mono text-2xs text-text-faint">
@@ -191,7 +191,7 @@ export default function DashboardPage() {
                       value={tpl.id}
                       checked={checked}
                       onChange={() => setFormData({ ...formData, template: tpl.id })}
-                      className="mt-1 accent-[#EBB13D]"
+                      className="mt-1 accent-[rgb(var(--c-accent))]"
                     />
                     <span className="min-w-0">
                       <span className="block text-[13px] font-medium text-text-main">{tpl.label}</span>

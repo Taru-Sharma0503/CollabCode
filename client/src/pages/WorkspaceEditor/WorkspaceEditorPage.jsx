@@ -556,7 +556,7 @@ export default function WorkspaceEditorPage() {
         {/* Left: file explorer (overlay below md) */}
         {leftSidebarOpen && (
           <>
-            <div className="md:hidden absolute inset-0 z-20 bg-black/50" onClick={() => setLeftSidebarOpen(false)} aria-hidden="true" />
+            <div className="md:hidden absolute inset-0 z-20 bg-scrim" onClick={() => setLeftSidebarOpen(false)} aria-hidden="true" />
             <div className="absolute md:static inset-y-0 left-0 z-30 w-64 md:w-56 shrink-0 h-full">
               <FileExplorer
                 files={files}
@@ -708,7 +708,7 @@ export default function WorkspaceEditorPage() {
         {/* Right: chat / comments / people (overlay below xl) */}
         {rightTab && (
           <>
-            <div className="xl:hidden absolute inset-0 z-20 bg-black/50" onClick={() => setRightTab(null)} aria-hidden="true" />
+            <div className="xl:hidden absolute inset-0 z-20 bg-scrim" onClick={() => setRightTab(null)} aria-hidden="true" />
             <div className="absolute xl:static inset-y-0 right-0 z-30 w-full max-w-[22rem] xl:w-80 shrink-0 h-full border-l border-border bg-bg-card flex flex-col">
               <div className="h-9 shrink-0 border-b border-border flex items-stretch justify-between pl-3 pr-1 bg-bg-main">
                 <div className="flex items-stretch gap-4" role="tablist" aria-label="Side panel">

@@ -4,6 +4,7 @@ import { authApi } from '../../services/authApi';
 import AppLayout from '../../components/layout/AppLayout';
 import PageHeader from '../../components/layout/PageHeader';
 import SettingsSection from '../../components/layout/SettingsSection';
+import ThemeSwitcher from '../../components/common/ThemeSwitcher';
 import Input from '../../components/common/Input';
 import Button from '../../components/common/Button';
 import { useToast } from '../../context/ToastContext';
@@ -71,7 +72,15 @@ export default function AccountSettingsPage() {
   return (
     <AppLayout>
       <div className="max-w-4xl mx-auto">
-        <PageHeader title="Account" description="Password and the devices currently signed in to your account." />
+        <PageHeader title="Account" description="Appearance, password and the devices currently signed in to your account." />
+
+        <SettingsSection
+          id="appearance-h"
+          title="Appearance"
+          description="System follows your operating system's light or dark setting. Saved on this device."
+        >
+          <ThemeSwitcher />
+        </SettingsSection>
 
         <SettingsSection id="password-h" title="Password" description="Use at least 8 characters. You'll need your current password to change it.">
           {passwordSuccess && (
