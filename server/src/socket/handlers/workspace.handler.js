@@ -3,13 +3,15 @@ const Workspace = require('../../models/Workspace');
 const awarenessManager = require('../../collaboration/awarenessManager');
 const { SOCKET_EVENTS, ROOMS } = require('../../../../shared/contracts/socketEvents');
 const { PRESENCE_STATUS } = require('../../../../shared/contracts/constants');
+const { isObjectIdString } = require('../../utils/ids');
 
 function registerWorkspaceHandlers(io, socket) {
   socket.on(SOCKET_EVENTS.WORKSPACE_JOIN, async (data, callback) => {
     try {
       const { workspaceId } = data || {};
-      if (!workspaceId) {
-        if (typeof callback === 'function') callback({ ok: false, error: 'workspaceId required' });
+      // Must be a plain id string: an object like { $ne: null } would match any workspace.
+      if (!isObjectIdString(workspaceId)) {
+        if (typeof callback === 'function') callback({ ok: false, error: 'A valid workspaceId is required' });
         return;
       }
 
@@ -57,7 +59,7 @@ function registerWorkspaceHandlers(io, socket) {
   socket.on(SOCKET_EVENTS.WORKSPACE_LEAVE, async (data, callback) => {
     try {
       const { workspaceId } = data || {};
-      if (workspaceId) {
+      if (isObjectIdString(workspaceId)) {
         const room = ROOMS.workspace(workspaceId);
         socket.leave(room);
 

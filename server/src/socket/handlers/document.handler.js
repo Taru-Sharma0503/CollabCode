@@ -2,6 +2,11 @@ const Membership = require('../../models/Membership');
 const File = require('../../models/File');
 const documentManager = require('../../collaboration/documentManager');
 const { SOCKET_EVENTS, ROOMS } = require('../../../../shared/contracts/socketEvents');
+const { isObjectIdString } = require('../../utils/ids');
+
+// Client-sent ids must be plain id strings. An operator object such as { $ne: null }
+// would match any membership, file and snapshot, and leak other workspaces' documents.
+const validIds = (workspaceId, fileId) => isObjectIdString(workspaceId) && isObjectIdString(fileId);
 
 // Unload a document from server memory once no socket is editing it anymore
 function releaseDocumentIfUnused(io, workspaceId, fileId) {
@@ -20,8 +25,8 @@ function registerDocumentHandlers(io, socket) {
   socket.on(SOCKET_EVENTS.DOCUMENT_JOIN, async (data, callback) => {
     try {
       const { workspaceId, fileId } = data || {};
-      if (!workspaceId || !fileId) {
-        if (typeof callback === 'function') callback({ ok: false, error: 'workspaceId and fileId are required' });
+      if (!validIds(workspaceId, fileId)) {
+        if (typeof callback === 'function') callback({ ok: false, error: 'Valid workspaceId and fileId are required' });
         return;
       }
 
@@ -62,7 +67,7 @@ function registerDocumentHandlers(io, socket) {
   socket.on(SOCKET_EVENTS.DOCUMENT_LEAVE, (data, callback) => {
     try {
       const { workspaceId, fileId } = data || {};
-      if (workspaceId && fileId) {
+      if (validIds(workspaceId, fileId)) {
         socket.leave(ROOMS.document(workspaceId, fileId));
         releaseDocumentIfUnused(io, workspaceId, fileId);
       }
@@ -75,7 +80,7 @@ function registerDocumentHandlers(io, socket) {
   socket.on(SOCKET_EVENTS.DOCUMENT_SYNC, async (data) => {
     try {
       const { workspaceId, fileId, update } = data || {};
-      if (!workspaceId || !fileId || !update) return;
+      if (!validIds(workspaceId, fileId) || !update) return;
 
       // Only sockets that joined the document room (which verifies workspace
       // membership) may modify the document.

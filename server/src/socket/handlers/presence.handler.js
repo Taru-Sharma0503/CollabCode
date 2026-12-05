@@ -1,12 +1,15 @@
 const awarenessManager = require('../../collaboration/awarenessManager');
 const { SOCKET_EVENTS, ROOMS } = require('../../../../shared/contracts/socketEvents');
 const { PRESENCE_STATUS } = require('../../../../shared/contracts/constants');
+const { isObjectIdString } = require('../../utils/ids');
 
 function registerPresenceHandlers(io, socket) {
   socket.on(SOCKET_EVENTS.PRESENCE_UPDATE, (data) => {
     try {
-      const { workspaceId, activeFileId, status, cursor } = data || {};
-      if (!workspaceId) return;
+      const { workspaceId, status, cursor } = data || {};
+      if (!isObjectIdString(workspaceId)) return;
+      // Broadcast to other members as-is, so only accept a plain id (or null to clear it).
+      const activeFileId = isObjectIdString(data.activeFileId) ? data.activeFileId : data.activeFileId === null ? null : undefined;
 
       // Presence can only be published into workspaces this socket has joined
       // (workspace:join verifies membership).

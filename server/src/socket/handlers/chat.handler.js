@@ -1,13 +1,19 @@
 const Message = require('../../models/Message');
 const Membership = require('../../models/Membership');
 const { SOCKET_EVENTS, ROOMS } = require('../../../../shared/contracts/socketEvents');
+const { isObjectIdString } = require('../../utils/ids');
 
 function registerChatHandlers(io, socket) {
   socket.on(SOCKET_EVENTS.CHAT_SEND, async (data, callback) => {
     try {
       const { workspaceId, clientMessageId, body } = data || {};
-      if (!workspaceId || !body || typeof body !== 'string' || body.trim().length === 0) {
-        if (typeof callback === 'function') callback({ ok: false, error: 'workspaceId and message body are required' });
+      // workspaceId must be a plain id string, never an operator object like { $ne: null }.
+      if (!isObjectIdString(workspaceId) || !body || typeof body !== 'string' || body.trim().length === 0) {
+        if (typeof callback === 'function') callback({ ok: false, error: 'A valid workspaceId and message body are required' });
+        return;
+      }
+      if (clientMessageId != null && typeof clientMessageId !== 'string') {
+        if (typeof callback === 'function') callback({ ok: false, error: 'clientMessageId must be a string' });
         return;
       }
 
